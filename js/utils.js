@@ -94,9 +94,21 @@ function effectiveOdds(ticket){
   if(ticket.matches.some(m=>m.result==='void') || hasHalfLeg(ticket)) return ticketOddTotal(ticket);
   return (ticket.odds && ticket.odds>0) ? ticket.odds : ticketOddTotal(ticket);
 }
+// Freebet: o valor apostado não é dinheiro do cliente. Green paga só o lucro (valor × (odd − 1)); red/anulada = R$ 0.
+function ticketReturn(ticket){
+  const o = effectiveOdds(ticket);
+  return ticket.freebet ? ticket.stake*Math.max(0,o-1) : ticket.stake*o;
+}
 function ticketProfit(ticket){
   const r = ticketResult(ticket);
   let profit;
+  if(ticket.freebet){
+    if(r==='green'){ const odds = effectiveOdds(ticket); profit = odds ? ticket.stake*(odds-1) : 0; }
+    else profit = 0;
+    const clf = STATE.clients.find(c=>c.id===ticket.clientId);
+    if(clf && clf.isDescarga) profit = -profit;
+    return profit;
+  }
   if(r==='red' && !hasHalfLeg(ticket)) profit = -ticket.stake;
   else if(ticket.matches.some(m=>m.result==='red')) profit = -ticket.stake;
   else if(r==='green' || r==='red'){ const odds = effectiveOdds(ticket); profit = odds ? (ticket.stake*odds) - ticket.stake : 0; }

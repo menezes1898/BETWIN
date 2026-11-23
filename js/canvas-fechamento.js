@@ -93,7 +93,7 @@ async function gerarFechamento(clientId){
   // Valor Jogado: total de todas as apostas da semana (informativo, inclui pendentes — bate com "Volume" do Dashboard)
   const valorJogado = tickets.reduce((s,t)=>s+t.stake,0);
   // Acertos: valor apostado + lucro das apostas Green (retorno total)
-  const acertos = tickets.filter(t=>ticketResult(t)==='green').reduce((s,t)=>s+t.stake*effectiveOdds(t),0);
+  const acertos = tickets.filter(t=>ticketResult(t)==='green').reduce((s,t)=>s+ticketReturn(t),0);
   // Subtotal: usa o resultado real (ticketProfit) de cada aposta, que já conta ZERO pra apostas
   // ainda pendentes — assim uma aposta não resolvida nunca é cobrada na semana fechada, fica de
   // fora do saldo até ser decidida (mesma lógica usada no Dashboard e no Financeiro).

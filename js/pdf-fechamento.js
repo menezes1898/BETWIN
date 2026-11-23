@@ -51,7 +51,7 @@ async function gerarFechamentoPDF(clientId, opts){
 
     // ---- mesmos cálculos da imagem de fechamento ----
     const valorJogado = tickets.reduce((s,t)=>s+t.stake,0);
-    const acertos = tickets.filter(t=>ticketResult(t)==='green').reduce((s,t)=>s+t.stake*effectiveOdds(t),0);
+    const acertos = tickets.filter(t=>ticketResult(t)==='green').reduce((s,t)=>s+ticketReturn(t),0);
     const subtotal = tickets.reduce((s,t)=>s+ticketProfit(t),0);
     const descontoPct = getWeekDiscount(cl, weekMonday);
     const desconto = computeDescontoAmount(cl, subtotal, weekMonday);
