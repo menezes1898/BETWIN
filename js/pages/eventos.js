@@ -136,7 +136,7 @@ function evResChip(r){
 }
 function evGanho(t){
   const r = ticketResult(t);
-  if(r==='pending') return fmtBRL(t.stake*(t.odds>0?t.odds:ticketOddTotal(t))) ;
+  if(r==='pending') return fmtBRL(t.freebet ? t.stake*Math.max(0,(t.odds>0?t.odds:ticketOddTotal(t))-1) : t.stake*(t.odds>0?t.odds:ticketOddTotal(t))) ;
   const p = ticketProfit(t); return (p>0?'+':'')+fmtBRL(p);
 }
 function renderEventoPagina(){
@@ -176,7 +176,7 @@ function renderEventoPagina(){
       <tbody>${rows.map((r,i)=>{
         const t = r.t, m = r.m, multi = t.matches.length>1;
         return `<tr class="${m.result!=='pending'?'done':''}">
-          <td><a class="ev-num" onclick="abrirDetalheAposta('${t.id}')">#${t.ticketNumber||'—'}</a></td>
+          <td><a class="ev-num" onclick="abrirDetalheAposta('${t.id}')">#${t.ticketNumber||'—'}</a>${t.freebet?'<div><span class="fb-tag">FREEBET</span></div>':''}</td>
           <td>${evtEsc(apClientName(t))}</td>
           <td><div class="ev-sel">${evtEsc(ouToPt(m.selection||''))}</div><div class="ev-mk">${evtEsc(marketLabelOf(m.market)||'')}${multi?` · <span class="pe-multi">Múltipla ${t.matches.length}</span>`:''}</div>${m.autoNote?`<div class="ev-note">${evtEsc(m.autoNote)}</div>`:''}</td>
           <td class="r">${fmtBRL(t.stake)}</td>

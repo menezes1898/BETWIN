@@ -25,7 +25,7 @@ function apFmtDateTime(iso){
   try{ return new Date(iso).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); }catch(e){ return '—'; }
 }
 function apClientName(ticket){ const cl = STATE.clients.find(c=>c.id===ticket.clientId); return cl ? cl.name : 'Cliente removido'; }
-function apPotential(ticket){ const o = ticketOddTotal(ticket)>0 ? effectiveOdds(ticket) : 0; return ticket.stake*o; }
+function apPotential(ticket){ return ticketOddTotal(ticket)>0 ? ticketReturn(ticket) : 0; }
 function apKpi(label, value, sub, tone){
   return `<div class="ap-kpi"><div class="ap-kpi-l">${label}</div><div class="ap-kpi-v ${tone||''}">${value}</div>${sub?`<div class="ap-kpi-s">${sub}</div>`:''}</div>`;
 }
@@ -118,7 +118,7 @@ function renderPendEventRow(r){
   return `
     <div class="pe-row">
       <div class="pe-who" onclick="abrirDetalheAposta('${id}')" title="Abrir detalhe da aposta">
-        <span class="pe-num">#${t.ticketNumber||'—'}</span>
+        <span class="pe-num">#${t.ticketNumber||'—'}</span>${t.freebet?'<span class="fb-tag">FREEBET</span>':''}
         <span class="pe-client">${evtEsc(apClientName(t))}</span>
         ${multi}
       </div>
@@ -360,7 +360,7 @@ function renderBetCard(ticket, opts){
   const r = ticketResult(ticket), rd = ticketResultDetail(ticket);
   const profit = ticketProfit(ticket);
   const odds = ticketOddTotal(ticket)>0 ? effectiveOdds(ticket) : 0;
-  const retornoMax = ticket.stake * odds;
+  const retornoMax = odds>0 ? ticketReturn(ticket) : 0;
   const pendentesNoTicket = ticket.matches.filter(m=>m.result==='pending').length;
   const expanded = !COLLAPSED_TICKETS.has(ticket.id);
   const id = ticket.id;
@@ -390,7 +390,7 @@ function renderBetCard(ticket, opts){
   return `
     <div class="bc bc-${r}">
       <div class="bc-top" onclick="abrirDetalheAposta('${id}')" title="Abrir detalhe">
-        <div class="bc-id"><span class="bc-num">#${ticket.ticketNumber||'—'}</span><span class="bc-client">${evtEsc(apClientName(ticket))}</span></div>
+        <div class="bc-id"><span class="bc-num">#${ticket.ticketNumber||'—'}</span><span class="bc-client">${evtEsc(apClientName(ticket))}</span>${ticket.freebet?'<span class="fb-tag">FREEBET</span>':''}</div>
         <div class="bc-top-r">
           ${resultChip(rd)}
           <div class="bc-icons" onclick="event.stopPropagation()">
@@ -492,7 +492,7 @@ function renderDetalhe(){
   if(!t){ fecharDetalhe(); return; }
   const r = ticketResult(t), rd = ticketResultDetail(t), profit = ticketProfit(t);
   const odds = ticketOddTotal(t)>0 ? effectiveOdds(t) : 0;
-  const pot = t.stake*odds;
+  const pot = odds>0 ? ticketReturn(t) : 0;
   const keepPaid = document.getElementById('dt-paid') ? document.getElementById('dt-paid').value : null;
   const tile = (l,v,cls,sub)=>`<div class="dt-tile"><div class="dt-tile-l">${l}</div><div class="dt-tile-v ${cls||''}">${v}</div>${sub?`<div class="dt-tile-s">${sub}</div>`:''}</div>`;
   const legs = t.matches.map(m=>{
@@ -518,7 +518,7 @@ function renderDetalhe(){
     <div class="dt-modal" role="dialog" aria-modal="true">
       <div class="dt-head">
         <div class="dt-head-ic">📋</div>
-        <div class="dt-head-t"><div class="dt-title">Detalhe da Aposta</div><div class="dt-ref">Aposta #${t.ticketNumber||'—'} · ${evtEsc(apClientName(t))}</div></div>
+        <div class="dt-head-t"><div class="dt-title">Detalhe da Aposta</div><div class="dt-ref">Aposta #${t.ticketNumber||'—'} · ${evtEsc(apClientName(t))}${t.freebet?' <span class="fb-tag">FREEBET</span>':''}</div></div>
         ${resultChip(rd)}
         <button type="button" class="dt-x" aria-label="Fechar" onclick="fecharDetalhe()">✕</button>
       </div>
@@ -579,7 +579,7 @@ document.addEventListener('keydown', (e)=>{ if(e.key==='Escape' && DETAIL_ID) fe
 
 // ---------- WIZARD (Nova Aposta) ----------
 function startNewTicket(){
-  DRAFT = {clientId:'', clientName:'', date:todaySP(), time:nowTimeSP(), stake:'', matches:[]};
+  DRAFT = {clientId:'', clientName:'', date:todaySP(), time:nowTimeSP(), stake:'', freebet:false, matches:[]};
   EDITING_TICKET_ID = null;
   ADMIN_SUBVIEW='wizard';
   render();
@@ -593,7 +593,7 @@ function editTicket(ticketId){
   const cl = STATE.clients.find(c=>c.id===ticket.clientId);
   DRAFT = {
     clientId: ticket.clientId, clientName: cl?cl.name:'', date: ticket.date, time: ticket.time||'',
-    stake: String(ticket.stake), odds: ticket.odds!=null ? String(ticket.odds) : '',
+    stake: String(ticket.stake), freebet: !!ticket.freebet, odds: ticket.odds!=null ? String(ticket.odds) : '',
     matches: ticket.matches.map(m=>({...m}))
   };
   EDITING_TICKET_ID = ticketId;
@@ -609,14 +609,14 @@ async function duplicateTicket(ticketId){
   if(!ticket) return;
   const newMatches = ticket.matches.map(m=>({...m, id:uid(), result:'pending'}));
   const {data, error} = await supabaseClient.from('tickets').insert({
-    client_id: ticket.clientId, date: ticket.date, time: ticket.time, stake: ticket.stake, odds: ticket.odds, matches: newMatches, created_by: currentUserId()
+    client_id: ticket.clientId, date: ticket.date, time: ticket.time, stake: ticket.stake, odds: ticket.odds, matches: newMatches, created_by: currentUserId(), freebet: !!ticket.freebet
   }).select().single();
   if(error){ showToast('Erro ao duplicar aposta: '+error.message); return; }
   STATE.tickets.push({
     id:data.id, clientId:data.client_id, date:data.date, time: data.time ? data.time.slice(0,5) : null,
     stake:parseFloat(data.stake), odds: data.odds!=null ? parseFloat(data.odds) : null, matches:data.matches||[],
     createdAt: data.created_at, ticketNumber: data.ticket_number,
-    createdBy: data.created_by||null, conferido:false, conferidoAt:null, conferidoBy:null
+    createdBy: data.created_by||null, conferido:false, conferidoAt:null, conferidoBy:null, freebet: data.freebet===true
   });
   render();
 }
@@ -655,28 +655,28 @@ async function saveTicket(){
   if(EDITING_TICKET_ID){
     const antes = STATE.tickets.find(t=>t.id===EDITING_TICKET_ID);       // para o robô aprender com a sua correção
     const {data, error} = await supabaseClient.from('tickets').update({
-      client_id: clientId, date, time, stake, odds, matches: DRAFT.matches
+      client_id: clientId, date, time, stake, odds, matches: DRAFT.matches, freebet: !!DRAFT.freebet
     }).eq('id', EDITING_TICKET_ID).select().single();
     if(error){ showToast('Erro ao salvar aposta: '+error.message); return; }
     const idx = STATE.tickets.findIndex(t=>t.id===EDITING_TICKET_ID);
     const updated = {
       id:data.id, clientId:data.client_id, date:data.date, time: data.time ? data.time.slice(0,5) : null,
       stake:parseFloat(data.stake), odds: data.odds!=null ? parseFloat(data.odds) : null, matches:data.matches||[],
-      createdAt: data.created_at, ticketNumber: data.ticket_number
+      createdAt: data.created_at, ticketNumber: data.ticket_number, freebet: data.freebet===true
     };
     if(idx>=0){ STATE.tickets[idx] = {...STATE.tickets[idx], ...updated}; }   // mantém print, conferência etc.
     else STATE.tickets.push(updated);
     if(typeof botCaptureCorrection==='function') botCaptureCorrection(antes, DRAFT.matches, stake, odds);
   } else {
     const {data, error} = await supabaseClient.from('tickets').insert({
-      client_id: clientId, date, time, stake, odds, matches: DRAFT.matches, created_by: currentUserId()
+      client_id: clientId, date, time, stake, odds, matches: DRAFT.matches, created_by: currentUserId(), freebet: !!DRAFT.freebet
     }).select().single();
     if(error){ showToast('Erro ao salvar aposta: '+error.message); return; }
     STATE.tickets.push({
       id:data.id, clientId:data.client_id, date:data.date, time: data.time ? data.time.slice(0,5) : null,
       stake:parseFloat(data.stake), odds: data.odds!=null ? parseFloat(data.odds) : null, matches:data.matches||[],
       createdAt: data.created_at, ticketNumber: data.ticket_number,
-      createdBy: data.created_by||null, conferido:false, conferidoAt:null, conferidoBy:null
+      createdBy: data.created_by||null, conferido:false, conferidoAt:null, conferidoBy:null, freebet: data.freebet===true
     });
   }
   DRAFT=null; EDITING_TICKET_ID=null; ADMIN_SUBVIEW='list';
@@ -734,7 +734,8 @@ function renderWizard(){
           </div>
         </div>
         <div class="nd-f-stake"><label>Valor</label>
-          <input type="text" inputmode="decimal" id="ticket-stake" value="${DRAFT.stake||''}" oninput="DRAFT.stake=this.value;updateWizardTotals()" onkeydown="if(event.key==='Enter'){event.preventDefault();focusEl('ticket-date');}" placeholder="0,00"></div>
+          <input type="text" inputmode="decimal" id="ticket-stake" value="${DRAFT.stake||''}" oninput="DRAFT.stake=this.value;updateWizardTotals()" onkeydown="if(event.key==='Enter'){event.preventDefault();focusEl('ticket-date');}" placeholder="0,00">
+          <label class="fb-check" title="Aposta feita com freebet: green paga só o lucro; red não custa nada"><input type="checkbox" ${DRAFT.freebet?'checked':''} onchange="DRAFT.freebet=this.checked"> Freebet</label></div>
         <div class="nd-f-small"><label>Data</label><input type="date" id="ticket-date" value="${DRAFT.date||''}" onchange="DRAFT.date=this.value" onkeydown="if(event.key==='Enter'||event.key==='Tab'){event.preventDefault();focusEl(event.shiftKey?'ticket-stake':'ticket-time');}"></div>
         <div class="nd-f-small"><label>Hora</label><input type="time" id="ticket-time" value="${DRAFT.time||''}" onchange="DRAFT.time=this.value" onkeydown="if(event.key==='Enter'||event.key==='Tab'){event.preventDefault();focusEl(event.shiftKey?'ticket-date':'ticket-odds');}"></div>
         <div class="nd-f-small"><label>Odds (opcional)</label><input type="text" inputmode="decimal" id="ticket-odds" value="${DRAFT.odds||''}" oninput="DRAFT.odds=this.value;updateWizardTotals()" onkeydown="if(event.key==='Enter'){event.preventDefault();focusEl(DRAFT.semEvento?'match-manual-desc':'match-event');}" placeholder="auto"></div>
