@@ -151,6 +151,7 @@ async function marcarConferido(ticketId){
   ticket.conferido = true;
   ticket.conferidoAt = now;
   ticket.conferidoBy = currentUserId();
+  logAtividade('conferiu', ticket, '');
   showToast('Aposta marcada como conferida!');
   render();
 }
@@ -180,6 +181,7 @@ async function marcarTodosConferidos(){
     t.conferido = true;
     t.conferidoAt = now;
     t.conferidoBy = uid;
+    logAtividade('conferiu', t, 'em lote');
     okCount++;
   }
   showToast(failCount>0 ? `${okCount} marcada(s), ${failCount} falharam.` : `${okCount} aposta(s) marcada(s) como conferida(s)!`);

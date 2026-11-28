@@ -204,6 +204,7 @@ async function evMarcar(i, result){
   const y = window.scrollY;
   const error = await apSaveMatches(r.t.id);
   if(error){ r.m.result = old; r.m.autoNote = oldNote; r.m.autoAt = oldAt; showToast('Erro ao salvar: '+error.message,'error'); }
+  else logAtividade('resultado', r.t, result+' · '+r.m.home+(r.m.away?' x '+r.m.away:''));
   render(); window.scrollTo(0,y);
 }
 function evMontarS(sc){
@@ -246,6 +247,7 @@ async function evProcessar(){
     backup.forEach(b=>{ if(fx.has(b.a.r.t.id)){ b.a.r.m.result = b.res; b.a.r.m.autoNote = b.note; b.a.r.m.autoAt = b.at; } });
     showToast('Erro ao salvar '+falhas.length+' aposta(s): '+falhas[0].error.message,'error');
   } else {
+    aplicar.forEach(a=>logAtividade('resultado', a.r.t, a.res+' · placar '+sc.fh+'x'+sc.fa));
     showToast(aplicar.length+' seleç'+(aplicar.length===1?'ão':'ões')+' resolvida'+(aplicar.length===1?'':'s')+(manual.length?' · '+manual.length+' para marcar à mão (mercado que precisa de mais dados)':'')+'.','success');
   }
   EV_BUSY = false; render();

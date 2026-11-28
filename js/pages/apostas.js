@@ -187,6 +187,7 @@ async function setMarketResult(i, result){
     mg.rows.forEach(r=>{ if(failed.some(f=>f.id===r.t.id)) r.m.result = 'pending'; });
     showToast('Erro ao salvar '+failed.length+' aposta(s): '+failed[0].error.message, 'error');
   } else {
+    Array.from(byTicket.values()).forEach(r=>logAtividade('resultado', r.t, label+' · '+(ev.home||'')+(ev.away?' x '+ev.away:'')));
     showToast(mg.rows.length+' aposta'+(mg.rows.length===1?'':'s')+' marcada'+(mg.rows.length===1?'':'s')+' como '+label+'.', 'success');
   }
   render(); window.scrollTo(0, y);
@@ -435,6 +436,7 @@ async function setMatchResult(ticketId, matchId, result){
   const y = window.scrollY;
   const error = await apSaveMatches(ticketId);
   if(error){ showToast('Erro ao salvar resultado: '+error.message); match.result='pending'; return; }
+  logAtividade('resultado', ticket, result+' · '+(match.home||'')+(match.away?' x '+match.away:''));
   render(); window.scrollTo(0, y); if(DETAIL_ID) renderDetalhe();
 }
 // pela janela de detalhe: pode trocar um resultado já definido (inclusive voltar para pendente)
@@ -447,6 +449,7 @@ async function setLegResult(ticketId, matchId, result){
   match.result = result; apKeep(ticketId);
   const error = await apSaveMatches(ticketId);
   if(error){ showToast('Erro ao salvar resultado: '+error.message); match.result = old; return; }
+  logAtividade('resultado', ticket, result+' · '+(match.home||'')+(match.away?' x '+match.away:''));
   render(); renderDetalhe();
 }
 function setDraftMatchResult(matchId, result){
@@ -457,6 +460,7 @@ async function deleteTicket(ticketId){
   if(!confirm('Excluir esta aposta?')) return;
   const {error} = await supabaseClient.from('tickets').delete().eq('id', ticketId);
   if(error){ showToast('Erro ao excluir aposta: '+error.message); return; }
+  logAtividade('excluiu', STATE.tickets.find(t=>t.id===ticketId), 'R$ '+((STATE.tickets.find(t=>t.id===ticketId)||{}).stake||''));
   STATE.tickets = STATE.tickets.filter(t=>t.id!==ticketId);
   fecharDetalhe(); render();
 }
@@ -618,6 +622,7 @@ async function duplicateTicket(ticketId){
     createdAt: data.created_at, ticketNumber: data.ticket_number,
     createdBy: data.created_by||null, conferido:false, conferidoAt:null, conferidoBy:null, freebet: data.freebet===true
   });
+  logAtividade('duplicou', STATE.tickets[STATE.tickets.length-1], 'duplicada da #'+(ticket.ticketNumber||''));
   render();
 }
 function cancelWizard(){
@@ -639,6 +644,20 @@ function updateWizardTotals(){
   if(display) display.value = (stake>0 && odds>0) ? fmtBRL(stake*odds - stake) : '';
 }
 
+// Aprendizado do robô: se o bilhete veio do robô de WhatsApp e você o CORRIGIU aqui, a correção fica guardada (tabela bot_leituras)
+// e o robô passa a ler as correções como "lições" nos próximos prints, em todos os grupos. Se a tabela não existe, não faz nada.
+async function botCaptureCorrection(antes, novasMatches, stake, odds){
+  try{
+    if(!antes || !antes.id) return;
+    const {data, error} = await supabaseClient.from('bot_leituras').select('id').eq('ticket_id', antes.id).order('created_at',{ascending:false}).limit(1);
+    if(error || !data || !data.length) return;
+    const resumo = ms=>(ms||[]).map(m=>({home:m.home, away:m.away, market:m.market, selection:m.selection, odd:m.odd}));
+    await supabaseClient.from('bot_leituras').update({
+      corrigido:{antes:resumo(antes.matches), depois:resumo(novasMatches), stake_antes:antes.stake, stake_depois:stake, odds_antes:antes.odds, odds_depois:odds},
+      corrigido_em:new Date().toISOString()
+    }).eq('id', data[0].id);
+  }catch(e){ /* aprendizado é opcional */ }
+}
 async function saveTicket(){
   const clientId = document.getElementById('new-client-id').value;
   const date = document.getElementById('ticket-date').value;
@@ -667,6 +686,7 @@ async function saveTicket(){
     if(idx>=0){ STATE.tickets[idx] = {...STATE.tickets[idx], ...updated}; }   // mantém print, conferência etc.
     else STATE.tickets.push(updated);
     if(typeof botCaptureCorrection==='function') botCaptureCorrection(antes, DRAFT.matches, stake, odds);
+    logAtividade('editou', STATE.tickets.find(t=>t.id===EDITING_TICKET_ID)||updated, antes && Number(antes.stake)!==Number(stake) ? 'valor '+antes.stake+' → '+stake : 'alterou a aposta');
   } else {
     const {data, error} = await supabaseClient.from('tickets').insert({
       client_id: clientId, date, time, stake, odds, matches: DRAFT.matches, created_by: currentUserId(), freebet: !!DRAFT.freebet
@@ -678,6 +698,7 @@ async function saveTicket(){
       createdAt: data.created_at, ticketNumber: data.ticket_number,
       createdBy: data.created_by||null, conferido:false, conferidoAt:null, conferidoBy:null, freebet: data.freebet===true
     });
+    logAtividade('criou', STATE.tickets[STATE.tickets.length-1], 'R$ '+stake+' · '+DRAFT.matches.length+' seleção(ões)');
   }
   DRAFT=null; EDITING_TICKET_ID=null; ADMIN_SUBVIEW='list';
   render();
