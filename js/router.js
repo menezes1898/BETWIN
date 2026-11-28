@@ -157,6 +157,7 @@ function adminNavModel(pendentesCount, conferenciaCount){
     ]},
     {tab:'financeiro', label:'Financeiro', icon:'wallet'},
     {tab:'fechamentos', label:'Fechamentos', icon:'send'},
+    {tab:'atividade', label:'Atividade da equipe', icon:'users'},
     {tab:'artes', label:'Artes do dia', icon:'image'},
     {tab:'config', label:'Configurações', icon:'settings'}
   ];
@@ -238,6 +239,7 @@ function renderAdmin(){
   if(ADMIN_TAB==='destaques') c.innerHTML = renderDestaquesTab();
   if(ADMIN_TAB==='fechamentos') c.innerHTML = renderFechamentosTab();
   if(ADMIN_TAB==='artes') c.innerHTML = renderArtesTab();
+  if(ADMIN_TAB==='atividade') c.innerHTML = renderAtividadeTab();
   if(ADMIN_TAB==='config') c.innerHTML = renderConfigTab();
 }
 function setTab(t){ ADMIN_TAB=t; ADMIN_SUBVIEW='list'; render(); }

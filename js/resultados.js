@@ -427,6 +427,7 @@ async function buscarResultados(){
         aplic.forEach(a=>{ a.failed = true; skipped.push({...a, why:'não salvo: '+error.message}); });
       } else {
         t.matches = matches;           // a tela passa a refletir o que está no banco (inclusive o que você mexeu)
+        aplic.forEach(a=>logAtividade('resultado_auto', t, a.r+' · '+(a.m&&a.m.m?a.m.m.home:'')));
       }
     }
   } catch(e){

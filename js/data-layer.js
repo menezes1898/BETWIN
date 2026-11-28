@@ -46,11 +46,11 @@ async function loadState(){
     }
     // profiles e whatsapp_groups são opcionais (só existem depois de rodar a migração correspondente)
     // — não travam o sistema se ainda não existirem.
-    STATE.profiles = (!err11 && profiles) ? profiles.map(p=>({id:p.id, name:p.name})) : [];
+    STATE.profiles = (!err11 && profiles) ? profiles.map(p=>({id:p.id, name:p.name, monitorar:p.monitorar!==false})) : [];
     STATE.whatsappGroups = (!err12 && whatsappGroups) ? whatsappGroups.map(g=>({id:g.id, name:g.name})) : [];
     // validadores do robô de WhatsApp (opcional até rodar o SQL do robô)
     STATE.botValidatorsOk = !err15;
-    STATE.botValidators = (!err15 && botValidators) ? botValidators.map(v=>({id:v.id, name:v.name||'', phone:v.phone||''})) : [];
+    STATE.botValidators = (!err15 && botValidators) ? botValidators.map(v=>({id:v.id, name:v.name||'', phone:v.phone||'', monitorar:v.monitorar!==false})) : [];
     // partners / partner_clients (Parcerias) também são opcionais até rodar a migração.
     STATE.partners = (!err13 && partners) ? partners.map(p=>({id:p.id, name:p.name, phone:p.phone||'', code:p.code||''})) : [];
     STATE.partnerClients = (!err14 && partnerClients) ? partnerClients.map(pc=>({id:pc.id, partnerId:pc.partner_id, clientId:pc.client_id, percent:parseFloat(pc.percent)||0, effectiveFromWeek:pc.effective_from_week||null})) : [];
