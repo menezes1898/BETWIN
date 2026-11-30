@@ -171,6 +171,23 @@ async function resEvalLeg(leg, S, ctx){
   };
   const noData = ()=>({r:'manual', note:'a API não tem esse dado ('+(period==='1h'?'1º tempo':(period==='2h'?'2º tempo':'partida'))+')'});
 
+  // Estatística de UM time só ("Gols do PSV", "Escanteios do Bodo/Glimt - 1º Tempo"): mesmo cálculo do Over/Under, só com o time escolhido
+  const tmq = String(name).match(/^(Gols|Escanteios|Cart[õo]es|Finaliza[çc][õo]es) do (.+?)((?: - (?:1[ºo°] Tempo|2[ºo°] Tempo|HT))?)((?: - Asi[aá]tico)?)$/i);
+  if(tmq){
+    const dom = /^gols/i.test(tmq[1]) ? 'goals' : (/^escanteios/i.test(tmq[1]) ? 'corners' : (/^cart/i.test(tmq[1]) ? 'cards' : 'shots'));
+    const per = /2[ºo°]/.test(tmq[3]) ? '2h' : (/1[ºo°]|HT/.test(tmq[3]) ? '1h' : 'ft');
+    const nt = evtNorm(tmq[2]), nh = evtNorm(home||''), na = evtNorm(away||'');
+    const isH = nh && (nh===nt || nh.includes(nt) || nt.includes(nh)), isA = na && (na===nt || na.includes(nt) || nt.includes(na));
+    if(isH===isA) return {r:'manual', note:'não identifiquei de qual time é a aposta ("'+tmq[2]+'")'};
+    const m = sel.match(/^(over|under)\s*(.*)$/i);
+    if(!m) return {r:'manual', note:'seleção sem Over/Under'};
+    const line = resLine(m[2]); if(line===null) return {r:'manual', note:'seleção sem linha'};
+    const x = await statPair(dom, per); if(!x) return noData();
+    const mine = isH ? x.h : x.a, isOver = /^over/i.test(m[1]);
+    const res = resEvalWithLine(L=> isOver ? mine-L : L-mine, line);
+    return {r:res.r, note: res.note || (tmq[2]+': '+mine+(scoreTxt?' · '+scoreTxt:''))};
+  }
+
   switch(kind){
     case '1x2': {
       const o = outcome(period); if(!o) return noData();
@@ -320,14 +337,10 @@ async function buscarResultados(){
   try{
     // 1) partidas pendentes
     const legs = [];
-    // Aposta que JÁ tem uma seleção red está perdida: as outras seleções dela não mudam o resultado, então não gastam consulta na API
-    let jaPerdidas = 0;
-    STATE.tickets.forEach(t=>{
-      const perdida = (t.matches||[]).some(m=>m.result==='red');
-      (t.matches||[]).forEach(m=>{ if(m.result==='pending'){ if(perdida) jaPerdidas++; else legs.push({t, m}); } });
-    });
-    window.RES_JA_PERDIDAS = jaPerdidas;
-    if(!legs.length){ showToast(jaPerdidas ? 'Nenhuma partida pendente para buscar ('+jaPerdidas+' estão em apostas já perdidas).' : 'Nenhuma partida pendente para buscar.'); return; }
+    // Busca TODAS as partidas pendentes, inclusive de apostas que já têm um red (para o histórico e os eventos ficarem completos)
+    STATE.tickets.forEach(t=>{ (t.matches||[]).forEach(m=>{ if(m.result==='pending') legs.push({t, m}); }); });
+    window.RES_JA_PERDIDAS = 0;
+    if(!legs.length){ showToast('Nenhuma partida pendente para buscar.'); return; }
     const sports = EVT_SPORTS;
     const dayCache = {};                         // sport|qd -> lista crua
     const getDay = async (sp, qd)=>{
