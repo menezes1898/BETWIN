@@ -251,6 +251,7 @@ async function resEvalLeg(leg, S, ctx){
       const side = resSide(sel, home, away);
       if(!side || side==='D') return {r:'manual', note:'não identifiquei o time na seleção'};
       const ft = S.ft, ht = S.ht;
+      if(/Classificar/i.test(name)) return {r:'manual', note:'classificação (pode ter prorrogação/pênaltis/jogo de volta) — confira manualmente'};
       if(/Sem Sofrer Gol/i.test(name)){ if(!ft) return noData(); return out((side==='H'?ft.a:ft.h)===0 ? 'green' : 'red'); }
       if(!ft || !ht) return noData();
       const h1 = {h:ht.h, a:ht.a}, h2 = {h:ft.h-ht.h, a:ft.a-ht.a};

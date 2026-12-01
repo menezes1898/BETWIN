@@ -90,7 +90,7 @@ const _MK_VISIBLE = [
   'Goals 00:00 - 09:59','Goals 10:00 - 19:59','Goals 20:00 - 29:59','Goals 30:00 - 39:59','Goals 40:00 - 49:59','Goals 50:00 - 59:59','Goals 60:00 - 69:59','Goals 70:00 - 79:59',
   'Handicap','Handicap - 2o Tempo','Handicap - Asiático','Handicap - Asiático - 2o Tempo','Handicap - Asiático - Ao Vivo','Handicap - Asiático - Ao Vivo - HT','Handicap - Asiático - HT',
   'Handicap - Cartões','Handicap - Cartões - Asiático','Handicap - Escanteios','Handicap - Escanteios - Asiático','Handicap - Escanteios - Asiático - HT','Handicap - Escanteios - HT','Handicap - HT','Handicap - Pontos',
-  'Intervalo / Final do Jogo','Para Ganhar Ambas as Partes','Para Ganhar Uma das Partes','Para Marcar em Ambas as Partes','Placar Exato','Placar Exato - HT',
+  'Intervalo / Final do Jogo','Para Ganhar Ambas as Partes','Para Ganhar Uma das Partes','Para Marcar em Ambas as Partes','Para se Classificar','Placar Exato','Placar Exato - HT',
   'Resultado - 2o Tempo','Resultado Final','Resultado Final e Ambos Marcam','Resultado Final e Ambos Marcam X Gols','Resultado Final e Total de Gols','Resultado - HT','Resultado Intervalo',
   'Time Sem Sofrer Gol','Total de Gols','Total de Gols - 2o Tempo','Total de Gols - Asiático','Total de Gols - Asiático - HT','Total de Gols - HT','Total de Gols - HT - Asiático','Total de Gols/Para Ambos os Times Marcarem',
   'Moneyline','Total de Pontos'
