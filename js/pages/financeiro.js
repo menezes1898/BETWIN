@@ -178,7 +178,7 @@ function renderClientesFinanceiroTab(){
           <div class="match-actions" style="flex-wrap:wrap">
             <span title="Saldo pendente acumulado, considerando todas as semanas e pagamentos já feitos" style="font-family:var(--font-mono);font-size:15px;font-weight:700;cursor:help;border-bottom:1px dotted currentColor" class="${r.remaining>=0?'profit-pos':'profit-neg'}">${fmtBRL(Math.abs(r.remaining))}</span>
             ${r.status==='parcial' ? `<span class="chip chip-pending">PARCIAL</span>` : `<span class="chip chip-pending">PENDENTE</span>`}
-            <button class="btn-ghost btn-sm" onclick="darBaixa('${r.id}',${r.remaining})">Dar baixa (geral)</button>
+            <button class="btn-ghost btn-sm" onclick="abrirBaixa('${r.id}')">Dar baixa</button>
             ${r.status==='parcial' ? `<button class="btn-ghost btn-sm" onclick="desfazerUltimaBaixa('${r.id}')">Desfazer última</button>` : ''}
           </div>
         </div>
@@ -401,18 +401,59 @@ function renderRelatorioPeriodoSection(){
 // tacada só. Pagamento de UMA semana específica é feito pelo botão "Marcar como pago"
 // dentro da própria semana, na aba do cliente (markWeekAsPaid) — esse sim fica preso à
 // semana certa.
-async function darBaixa(clientId, remaining){
-  const isReceber = remaining>=0;
-  const label = isReceber ? 'Valor recebido agora' : 'Valor pago agora';
-  const input = prompt(`${label} — baixa GERAL do saldo acumulado (não fica presa a uma semana). Saldo pendente total: ${fmtBRL(Math.abs(remaining))}. Digite o valor:`);
-  if(input===null) return;
-  const val = parseFloat(String(input).replace(',','.'));
-  if(isNaN(val) || val<=0){ showToast('Valor inválido.'); return; }
-  const amount = isReceber ? val : -val;
+function darBaixa(clientId){ abrirBaixa(clientId); }
+// Janela de baixa: mostra a dívida total do cliente, deixa digitar o valor e mostra EM TEMPO REAL de quais semanas ele vai abater
+// (sempre da mais antiga para a mais nova). A baixa não fica presa a nenhuma semana.
+function abrirBaixa(clientId){
+  const cl = STATE.clients.find(c=>c.id===clientId); if(!cl) return;
+  const L = computeClientLedger(clientId);
+  const dir = L.restante>=0.005 ? 1 : (L.restante<=-0.005 ? -1 : 1);
+  document.getElementById('baixa-overlay')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'baixa-overlay';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto';
+  ov.onclick = (e)=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML = `<div class="card" style="max-width:560px;width:100%;margin:0">
+    <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${dir>0?'Receber de':'Pagar a'} ${evtEsc(cl.name)}</h3><button class="btn-ghost btn-sm" onclick="document.getElementById('baixa-overlay').remove()">Fechar</button></div>
+    <p style="font-size:13px;color:var(--text-muted);margin:8px 0 0">${Math.abs(L.restante)<0.005 ? 'Esse cliente está quitado.' : (dir>0?'O cliente deve a você ':'Você deve ao cliente ')+'<b style="color:var(--text)">'+fmtBRL(Math.abs(L.restante))+'</b> no total (todas as semanas somadas). O valor entra sempre abatendo a semana <b>mais antiga</b> primeiro.'}</p>
+    <label>Valor ${dir>0?'recebido':'pago'} agora</label>
+    <div style="display:flex;gap:8px"><input type="text" inputmode="decimal" id="baixa-valor" placeholder="0,00" autocomplete="off" oninput="baixaPreview('${clientId}',${dir})" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmarBaixa('${clientId}',${dir});}">
+    <button class="btn-ghost" type="button" onclick="document.getElementById('baixa-valor').value='${Math.abs(L.restante).toFixed(2).replace('.',',')}';baixaPreview('${clientId}',${dir})">Quitar tudo</button></div>
+    <div id="baixa-preview" style="margin-top:12px"></div>
+    <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button class="btn-ghost" onclick="document.getElementById('baixa-overlay').remove()">Cancelar</button><button class="btn-primary" onclick="confirmarBaixa('${clientId}',${dir})">Confirmar baixa</button></div>
+  </div>`;
+  document.body.appendChild(ov);
+  baixaPreview(clientId, dir);
+  setTimeout(()=>{ const i = document.getElementById('baixa-valor'); if(i) i.focus(); }, 50);
+}
+function baixaLerValor(){
+  const v = parseFloat(String((document.getElementById('baixa-valor')||{}).value||'').replace(/\./g,'').replace(',','.'));
+  return (isNaN(v) || v<=0) ? 0 : Math.round(v*100)/100;
+}
+function baixaPreview(clientId, dir){
+  const box = document.getElementById('baixa-preview'); if(!box) return;
+  const val = baixaLerValor();
+  const L = computeClientLedger(clientId);
+  const sim = simulateSettlement(clientId, val*dir);
+  const nome = it=> it.wk ? 'Semana '+weekLabel(it.wk) : it.label;
+  if(!val){ box.innerHTML = L.itens.filter(i=>Math.abs(i.restante)>=0.005).map(i=>`<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;color:var(--text-muted)"><span>${evtEsc(nome(i))}</span><span style="font-family:var(--font-mono)">${fmtBRL(Math.abs(i.restante))}</span></div>`).join('') || ''; return; }
+  box.innerHTML = '<div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px">Esse valor vai abater</div>'+
+    (sim.abates.map(i=>`<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0"><span>${evtEsc(nome(i))}</span><span style="font-family:var(--font-mono)">−${fmtBRL(Math.abs(i.abate))} <span style="color:var(--text-muted)">→ ${Math.abs(i.ficaria)<0.005?'quitada':'resta '+fmtBRL(Math.abs(i.ficaria))}</span></span></div>`).join('') || '<div style="font-size:12.5px;color:var(--text-muted)">Nenhuma semana em aberto para abater.</div>')+
+    (Math.abs(sim.sobra)>=0.005 ? `<div style="font-size:12.5px;color:var(--gold);margin-top:6px">Sobra ${fmtBRL(Math.abs(sim.sobra))} acima da dívida — vira crédito do cliente.</div>` : '')+
+    `<div style="font-size:12.5px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line-soft)">Saldo total: ${fmtBRL(Math.abs(sim.antes))} → <b>${Math.abs(sim.depois)<0.005?'quitado':fmtBRL(Math.abs(sim.depois))+(sim.depois<0?' a pagar ao cliente':'')}</b></div>`;
+}
+async function confirmarBaixa(clientId, dir){
+  const val = baixaLerValor();
+  if(!val){ showToast('Digite o valor.'); return; }
+  const sim = simulateSettlement(clientId, val*dir);
+  if(Math.abs(sim.sobra)>=0.005 && !confirm('O valor é maior que a dívida: sobram '+fmtBRL(Math.abs(sim.sobra))+' de crédito do cliente. Confirmar mesmo assim?')) return;
+  const amount = val*dir;
   const {data, error} = await supabaseClient.from('settlements').insert({client_id: clientId, week_start: null, amount, created_by: currentUserId()}).select().single();
   if(error){ showToast('Erro ao dar baixa: '+error.message); return; }
   STATE.settlements.push({id:data.id, clientId:data.client_id, weekStart:data.week_start, amount:parseFloat(data.amount), paidAt:data.paid_at, excluded:false, createdBy:data.created_by||null});
-  showToast('Baixa registrada com sucesso!');
+  document.getElementById('baixa-overlay')?.remove();
+  if(typeof logAtividade==='function'){ try{ const cl = STATE.clients.find(c=>c.id===clientId); logAtividade('baixa', {id:null, clientId}, (dir>0?'recebido ':'pago ')+fmtBRL(val)+(cl?' · '+cl.name:'')); }catch(e){} }
+  showToast('Baixa registrada — abatida das semanas mais antigas.');
   render();
 }
 async function desfazerUltimaBaixa(clientId){

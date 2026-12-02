@@ -88,6 +88,8 @@ function cdDM(ds){ return ds.slice(8,10)+'/'+ds.slice(5,7); }
 
 // Uma linha por semana em que o cliente teve aposta — mesmas contas da Dashboard.
 function clientWeekRows(cl){
+  const LED = computeClientLedger(cl.id);
+  const oldestOpen = (LED.itens.find(i=>Math.abs(i.restante)>=0.5) || {}).key || null;
   const weeks = Array.from(new Set(STATE.tickets.filter(t=>t.clientId===cl.id).map(t=>mondayOf(ticketDate(t))))).sort().reverse();
   return weeks.map(wk=>{
     const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && mondayOf(ticketDate(t))===wk);
@@ -101,8 +103,9 @@ function clientWeekRows(cl){
     const parceria = parts.reduce((s,a)=>s+computePartnerShare(cl.id, a.percent, wk),0);
     const liquido = applyDescontoSign(cl, resultado, desconto) - comissao + parceria;
     const owed = computeWeekOwedAmount(cl.id, wk);                         // perspectiva sua: positivo = cliente deve a você
-    const pago = getSettlementsFor(cl.id, wk).reduce((s,x)=>s+x.amount,0);
-    return {wk, tickets, volume, resultado, descontoPct, desconto, comms, comissao, parts, parceria, liquido, owed, pago, restante: owed - pago,
+    const it = LED.byWeek[wk];
+    const pago = it ? it.pago : 0;                // abatido da mais antiga para a mais nova (todas as baixas somadas)
+    return {wk, oldest: oldestOpen===wk, tickets, volume, resultado, descontoPct, desconto, comms, comissao, parts, parceria, liquido, owed, pago, restante: it ? it.restante : 0,
       g: tickets.filter(t=>ticketResult(t)==='green').length, r: tickets.filter(t=>ticketResult(t)==='red').length, p: tickets.filter(t=>ticketResult(t)==='pending').length};
   });
 }
@@ -186,7 +189,8 @@ function renderClientWeeksTable(cl, rows){
     let pay;
     if(Math.abs(r.owed)<0.005 && Math.abs(r.pago)<0.005) pay = '<span class="v-zero">—</span>';
     else if(Math.abs(r.restante)<0.5) pay = '<span class="chip chip-green">Quitado</span>';
-    else pay = `${Math.abs(r.pago)>0.005?'<span class="chip chip-pending" style="margin-right:6px">Parcial</span>':''}<button class="btn-ghost btn-sm" onclick="event.stopPropagation();markWeekAsPaid('${cl.id}','${r.wk}',${r.restante.toFixed(2)})" title="Registrar o valor ${r.restante>=0?'recebido':'pago'} dessa semana">${r.restante>=0?'Receber':'Pagar'} ${cdNum(Math.abs(r.restante))}</button>`;
+    else if(!r.oldest) pay = `${Math.abs(r.pago)>0.005?'<span class="chip chip-pending" style="margin-right:6px">Parcial</span>':''}<span class="cd-mini" title="As baixas abatem sempre a semana mais antiga primeiro">${r.restante>=0?'Deve':'A pagar'} ${cdNum(Math.abs(r.restante))}</span>`;
+    else pay = `${Math.abs(r.pago)>0.005?'<span class="chip chip-pending" style="margin-right:6px">Parcial</span>':''}<button class="btn-ghost btn-sm" onclick="event.stopPropagation();abrirBaixa('${cl.id}')" title="Registrar pagamento (abate a semana mais antiga primeiro)">${r.restante>=0?'Receber':'Pagar'} ${cdNum(Math.abs(r.restante))}</button>`;
     return `
       <tr class="cd-row ${open?'open':''}" onclick="toggleClientWeek('${r.wk}')">
         <td class="left"><b>#${cdWeekNum(r.wk)}</b> · ${cdDM(r.wk)} a ${cdDM(shiftWeek(r.wk,6))}</td>
@@ -313,10 +317,15 @@ function renderClientPaymentsTab(cl, saldoDev){
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div><div class="cd-kl">Saldo atual</div><div style="font-family:var(--font-mono);font-size:22px;font-weight:700" class="${saldoDev>0.01?'profit-pos':(saldoDev<-0.01?'profit-neg':'v-zero')}">${fmtBRL(Math.abs(saldoDev))}</div><div class="cd-mini">${saldoDev>0.01?'o cliente deve a você':(saldoDev<-0.01?'você deve ao cliente':'sem saldo pendente')} · já registrado em baixas: ${fmtBRL(totalPago)}</div></div>
-        <button class="btn-primary" onclick="darBaixa('${cl.id}', ${saldoDev.toFixed(2)})">+ Registrar pagamento</button>
+        <button class="btn-primary" onclick="abrirBaixa('${cl.id}')">+ Registrar pagamento</button>
       </div>
-      <p class="cd-mini" style="margin:10px 0 0">O pagamento de uma semana específica é feito na aba <b>Semanas</b> (botão Receber/Pagar). Aqui você registra um acerto geral. Tudo entra no Caixa do Financeiro.</p>
+      <p class="cd-mini" style="margin:10px 0 0">Cada pagamento abate a dívida <b>da semana mais antiga para a mais nova</b>, somando todas as semanas. Tudo entra no Caixa do Financeiro.</p>
     </div>
+    ${(()=>{ const L = computeClientLedger(cl.id); if(!L.itens.length) return ''; return `<div class="card"><h3>Dívida por semana <span style="font-size:12px;color:var(--text-muted);font-weight:400">(mais antiga primeiro)</span></h3>
+      <div class="tbl-scroll"><table class="dash-table cd-table"><thead><tr><th class="left">Semana</th><th>Gerou</th><th>Baixado</th><th>Resta</th></tr></thead><tbody>
+      ${L.itens.map(i=>`<tr><td class="left">${i.wk?cdEsc(weekLabel(i.wk)):cdEsc(i.label)}</td><td class="num ${cdCls(i.owed)}">${cdNum(i.owed)}</td><td class="num">${Math.abs(i.pago)>=0.005?cdNum(i.pago):'<span class="v-zero">—</span>'}</td><td class="num">${Math.abs(i.restante)<0.5?'<span class="chip chip-green">Quitado</span>':'<b class="'+cdCls(i.restante)+'">'+cdNum(i.restante)+'</b>'}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td class="left"><b>Total</b></td><td class="num">${cdNum(L.totalOwed)}</td><td class="num">${cdNum(L.totalPago)}</td><td class="num"><b>${cdNum(L.restante)}</b></td></tr></tfoot></table></div>
+      ${Math.abs(L.credito)>=0.005 ? `<p class="cd-mini" style="margin:8px 0 0;color:var(--gold)">Crédito sem semana para abater: ${fmtBRL(Math.abs(L.credito))}</p>` : ''}</div>`; })()}
     <div class="card"><h3>Pagamentos registrados</h3>
       ${sts.length===0 ? '<div class="empty">Nenhum pagamento registrado.</div>' : sts.map(s=>`
         <div class="match-row" style="${s.excluded?'opacity:.5':''}">
@@ -429,21 +438,7 @@ function renderClientPanel(cl){
 // que o "Dar baixa" do Financeiro já usa. Por isso fica automaticamente interligado: entra
 // no caixa (aba Caixa) e reduz o saldo devedor contínuo do cliente (aba Clientes), sem
 // precisar de nenhuma lógica nova ou separada.
-async function markWeekAsPaid(clientId, weekStart, weekOwedAmount){
-  const isReceber = weekOwedAmount>=0;
-  const label = isReceber ? 'Valor recebido dessa semana' : 'Valor pago dessa semana';
-  const defaultVal = Math.abs(weekOwedAmount).toFixed(2).replace('.',',');
-  const input = prompt(`${label} (a semana ${isReceber?'gerou':'ficou devendo'} ${fmtBRL(Math.abs(weekOwedAmount))}):`, defaultVal);
-  if(input===null) return;
-  const val = parseFloat(String(input).replace(',','.'));
-  if(isNaN(val) || val<=0){ showToast('Valor inválido.'); return; }
-  const amount = isReceber ? val : -val;
-  const {data, error} = await supabaseClient.from('settlements').insert({client_id: clientId, week_start: weekStart, amount, created_by: currentUserId()}).select().single();
-  if(error){ showToast('Erro ao marcar como pago: '+error.message); return; }
-  STATE.settlements.push({id:data.id, clientId:data.client_id, weekStart:data.week_start, amount:parseFloat(data.amount), paidAt:data.paid_at, excluded:false, createdBy:data.created_by||null});
-  showToast('Semana marcada como paga!');
-  render();
-}
+function markWeekAsPaid(clientId){ abrirBaixa(clientId); }
 // Mostra o passo a passo de CADA número que compõe o saldo do cliente, semana por semana —
 // desconto (e desde quando aquele % vale), comissão (e de onde vem), cada pagamento já
 // registrado, e reconcilia tudo no final contra o saldo real do sistema. Serve tanto pra
