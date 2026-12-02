@@ -172,3 +172,43 @@ function roundRect(ctx,x,y,w,h,r){
   ctx.arcTo(x,y,x+w,y,r);
   ctx.closePath();
 }
+
+// ---------- CONTROLE FINANCEIRO POR CLIENTE (abatimento da dívida mais antiga primeiro) ----------
+// Junta TODAS as baixas do cliente num bolo só (não importa a qual semana foram presas) e abate das semanas
+// da mais antiga para a mais nova. O saldo em aberto (dívida antiga) entra como o item mais antigo de todos.
+// Perspectiva sua: positivo = o cliente deve a você. Soma de tudo bate com computeContinuousBalance.
+function computeClientLedger(clientId){
+  const cl = STATE.clients.find(c=>c.id===clientId);
+  const itens = [];
+  const emAberto = STATE.transactions.filter(t=>t.type==='em_aberto' && t.clientId===clientId && !t.excluded).reduce((s,x)=>s+x.amount,0);
+  if(Math.abs(emAberto)>=0.005) itens.push({key:'aberto', wk:null, label:'Saldo anterior (em aberto)', owed:emAberto});
+  const weeks = Array.from(new Set(STATE.tickets.filter(t=>t.clientId===clientId).map(t=>mondayOf(ticketDate(t))))).sort();
+  weeks.forEach(wk=>{
+    const owed = cl ? computeWeekOwedAmount(clientId, wk) : 0;
+    if(Math.abs(owed)>=0.005) itens.push({key:wk, wk, label:null, owed});
+  });
+  const totalPago = STATE.settlements.filter(x=>x.clientId===clientId && !x.excluded).reduce((a,x)=>a+x.amount,0);
+  let pool = totalPago;
+  itens.forEach(it=>{
+    let a = 0;
+    if(it.owed>0 && pool>0){ a = Math.min(pool, it.owed); }
+    else if(it.owed<0 && pool<0){ a = Math.max(pool, it.owed); }
+    it.pago = a; it.restante = it.owed - a; pool -= a;
+  });
+  const totalOwed = itens.reduce((s,i)=>s+i.owed,0);
+  return {itens, totalOwed, totalPago, credito: pool, restante: totalOwed - totalPago, byWeek: Object.fromEntries(itens.filter(i=>i.wk).map(i=>[i.wk, i]))};
+}
+// Simula uma baixa nova (valor com sinal: + recebido / − pago) e devolve o que mudaria em cada item, sem gravar nada.
+function simulateSettlement(clientId, amount){
+  const L = computeClientLedger(clientId);
+  let pool = amount;
+  const out = [];
+  L.itens.forEach(it=>{
+    if(Math.abs(it.restante)<0.005) return;
+    let a = 0;
+    if(it.restante>0 && pool>0) a = Math.min(pool, it.restante);
+    else if(it.restante<0 && pool<0) a = Math.max(pool, it.restante);
+    if(Math.abs(a)>=0.005){ out.push({...it, abate:a, ficaria: it.restante-a}); pool -= a; }
+  });
+  return {abates: out, sobra: pool, antes: L.restante, depois: L.restante - amount};
+}
