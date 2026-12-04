@@ -20,8 +20,84 @@ async function fetchAllRows(table, orderColumn){
   return {data: allRows, error: null};
 }
 
+// Converte as linhas cruas do banco (ou do link público) para o STATE usado pelas telas.
+function mapCoreRows(clients, tickets, settlements, withdrawals, transactions, commissioners, commissionerClients, weekDiscounts, weekCommissioners, discountHistory){
+  STATE.clients = (clients||[]).map(c=>({id:c.id, name:c.name, code:c.code, discount:parseFloat(c.discount)||0, phone:c.phone||'', isDescarga:c.is_descarga||false, waGroupId:c.wa_group_id||null}));
+  STATE.tickets = (tickets||[]).map(t=>({
+    id:t.id, clientId:t.client_id, date:t.date, time: t.time ? t.time.slice(0,5) : null,
+    stake: parseFloat(t.stake), odds: t.odds!=null ? parseFloat(t.odds) : null, matches: (t.matches||[]).map(m=>(m && typeof m.selection==='string') ? {...m, selection: ouToPt(m.selection)} : m),
+    createdAt: t.created_at, ticketNumber: t.ticket_number,
+    createdBy: t.created_by||null, conferido: t.conferido||false, conferidoAt: t.conferido_at||null, conferidoBy: t.conferido_by||null, printPath: t.print_path||null, freebet: t.freebet===true
+  }));
+  STATE.settlements = (settlements||[]).map(s=>({
+    id:s.id, clientId:s.client_id, weekStart:s.week_start, amount:parseFloat(s.amount), paidAt:s.paid_at, excluded:s.excluded||false, createdBy:s.created_by||null
+  }));
+  STATE.withdrawals = (withdrawals||[]).map(w=>({
+    id:w.id, amount:parseFloat(w.amount), description:w.description||'', createdAt:w.created_at, excluded:w.excluded||false, createdBy:w.created_by||null
+  }));
+  STATE.transactions = (transactions||[]).map(t=>({
+    id:t.id, type:t.type, category:t.category||'', description:t.description||'', amount:parseFloat(t.amount), date:t.date, createdAt:t.created_at, clientId:t.client_id||null, excluded:t.excluded||false, createdBy:t.created_by||null, commissionerId:t.commissioner_id||null, partnerId:t.partner_id||null, weekStart:t.week_start||null
+  }));
+  STATE.commissioners = (commissioners||[]).map(c=>({id:c.id, name:c.name, phone:c.phone||'', code:c.code||''}));
+  STATE.commissionerClients = (commissionerClients||[]).map(cc=>({
+    id:cc.id, commissionerId:cc.commissioner_id, clientId:cc.client_id, percent:parseFloat(cc.percent)||0, effectiveFromWeek:cc.effective_from_week||null
+  }));
+  STATE.clientWeekDiscounts = (weekDiscounts||[]).map(d=>({
+    id:d.id, clientId:d.client_id, weekStart:d.week_start, discountPercent:parseFloat(d.discount_percent)||0
+  }));
+  STATE.clientWeekCommissioners = (weekCommissioners||[]).map(w=>({
+    id:w.id, clientId:w.client_id, weekStart:w.week_start, commissionerId:w.commissioner_id||null, percent:w.percent!=null?parseFloat(w.percent):null
+  }));
+  STATE.clientDiscountHistory = (discountHistory||[]).map(h=>({
+    id:h.id, clientId:h.client_id, discountPercent:parseFloat(h.discount_percent)||0, effectiveFromWeek:h.effective_from_week||null
+  }));
+}
+
+
+// ---------- LINKS PÚBLICOS (cliente, comissionado, parceiro, encontro) ----------
+// Quem abre um link público NÃO está logado: em vez de baixar o banco inteiro, pede ao servidor (função public_scope)
+// só os dados daquele link. Depois que o SQL de segurança for rodado, esse é o único caminho aberto para visitantes.
+function publicScopeFromHash(){
+  const h = window.location.hash || '';
+  let m;
+  if((m = h.match(/cliente=([a-zA-Z0-9]+)/))) return {kind:'cliente', code:m[1]};
+  if((m = h.match(/comissionado=([a-zA-Z0-9]+)/))) return {kind:'comissionado', code:m[1]};
+  if((m = h.match(/encontro=([a-zA-Z0-9]+)/))) return {kind:'encontro', code:m[1]};
+  if((m = h.match(/parceiro=([a-zA-Z0-9]+)/))) return {kind:'parceiro', code:m[1]};
+  return null;
+}
+async function loadPublicScope(scope){
+  const {data, error} = await supabaseClient.rpc('public_scope', {p_kind: scope.kind, p_code: scope.code});
+  if(error){
+    // função ainda não criada no banco (antes de rodar o SQL): usa o modo antigo
+    const legacy = /Could not find the function|PGRST202|function public\.public_scope/i.test(error.message||'');
+    return {ok:false, legacy, error: error.message};
+  }
+  const R = data || {};
+  mapCoreRows(R.clients||[], R.tickets||[], R.settlements||[], [], R.transactions||[], R.commissioners||[], R.commissioner_clients||[], R.client_week_discount||[], R.client_week_commissioners||[], R.client_discount_history||[]);
+  STATE.partners = (R.partners||[]).map(p=>({id:p.id, name:p.name, phone:'', code:p.code||''}));
+  STATE.partnerClients = (R.partner_clients||[]).map(pc=>({id:pc.id, partnerId:pc.partner_id, clientId:pc.client_id, percent:parseFloat(pc.percent)||0, effectiveFromWeek:pc.effective_from_week||null}));
+  STATE.accountMeetings = (R.account_meetings||[]).map(x=>({id:x.id, name:x.name||'', code:x.code||'', clientIds:Array.isArray(x.client_ids)?x.client_ids:[], extras:Array.isArray(x.extras)?x.extras:[], createdAt:x.created_at}));
+  STATE.accountMeetingsOk = true;
+  STATE.profiles = []; STATE.whatsappGroups = []; STATE.botValidators = []; STATE.botGroups = []; STATE.botStatus = null;
+  return {ok:true};
+}
+
 async function loadState(){
   LOAD_ERROR = null;
+  if(!SESSION){
+    const scope = publicScopeFromHash();
+    if(scope){
+      try{
+        const r = await loadPublicScope(scope);
+        if(r.ok) return;
+        if(!r.legacy){ LOAD_ERROR = 'link público: '+(r.error || 'erro ao carregar'); return; }
+      }catch(e){ LOAD_ERROR = (e && e.message) || 'erro de conexão'; return; }
+      // r.legacy: continua abaixo no modo antigo (só até o SQL de segurança ser rodado)
+    } else {
+      return;   // tela de login: nada para carregar antes de entrar
+    }
+  }
   try{
     const [{data: clients, error: err1}, {data: tickets, error: err2}, {data: settlements, error: err3}, {data: withdrawals, error: err4}, {data: transactions, error: err5}, {data: commissioners, error: err6}, {data: commissionerClients, error: err7}, {data: weekDiscounts, error: err8}, {data: weekCommissioners, error: err9}, {data: discountHistory, error: err10}, {data: profiles, error: err11}, {data: whatsappGroups, error: err12}, {data: partners, error: err13}, {data: partnerClients, error: err14}, {data: botValidators, error: err15}] = await Promise.all([
       fetchAllRows('clients', 'created_at'),
@@ -71,35 +147,7 @@ async function loadState(){
       STATE.accountMeetingsOk = !ame;
       STATE.accountMeetings = (!ame && am) ? am.map(x=>({id:x.id, name:x.name||'', code:x.code||'', clientIds:Array.isArray(x.client_ids)?x.client_ids:[], extras:Array.isArray(x.extras)?x.extras:[], createdAt:x.created_at})) : [];
     }catch(e){ STATE.accountMeetingsOk = false; STATE.accountMeetings = []; }
-    STATE.clients = (clients||[]).map(c=>({id:c.id, name:c.name, code:c.code, discount:parseFloat(c.discount)||0, phone:c.phone||'', isDescarga:c.is_descarga||false, waGroupId:c.wa_group_id||null}));
-    STATE.tickets = (tickets||[]).map(t=>({
-      id:t.id, clientId:t.client_id, date:t.date, time: t.time ? t.time.slice(0,5) : null,
-      stake: parseFloat(t.stake), odds: t.odds!=null ? parseFloat(t.odds) : null, matches: (t.matches||[]).map(m=>(m && typeof m.selection==='string') ? {...m, selection: ouToPt(m.selection)} : m),
-      createdAt: t.created_at, ticketNumber: t.ticket_number,
-      createdBy: t.created_by||null, conferido: t.conferido||false, conferidoAt: t.conferido_at||null, conferidoBy: t.conferido_by||null, printPath: t.print_path||null, freebet: t.freebet===true
-    }));
-    STATE.settlements = (settlements||[]).map(s=>({
-      id:s.id, clientId:s.client_id, weekStart:s.week_start, amount:parseFloat(s.amount), paidAt:s.paid_at, excluded:s.excluded||false, createdBy:s.created_by||null
-    }));
-    STATE.withdrawals = (withdrawals||[]).map(w=>({
-      id:w.id, amount:parseFloat(w.amount), description:w.description||'', createdAt:w.created_at, excluded:w.excluded||false, createdBy:w.created_by||null
-    }));
-    STATE.transactions = (transactions||[]).map(t=>({
-      id:t.id, type:t.type, category:t.category||'', description:t.description||'', amount:parseFloat(t.amount), date:t.date, createdAt:t.created_at, clientId:t.client_id||null, excluded:t.excluded||false, createdBy:t.created_by||null, commissionerId:t.commissioner_id||null, partnerId:t.partner_id||null, weekStart:t.week_start||null
-    }));
-    STATE.commissioners = (commissioners||[]).map(c=>({id:c.id, name:c.name, phone:c.phone||'', code:c.code||''}));
-    STATE.commissionerClients = (commissionerClients||[]).map(cc=>({
-      id:cc.id, commissionerId:cc.commissioner_id, clientId:cc.client_id, percent:parseFloat(cc.percent)||0, effectiveFromWeek:cc.effective_from_week||null
-    }));
-    STATE.clientWeekDiscounts = (weekDiscounts||[]).map(d=>({
-      id:d.id, clientId:d.client_id, weekStart:d.week_start, discountPercent:parseFloat(d.discount_percent)||0
-    }));
-    STATE.clientWeekCommissioners = (weekCommissioners||[]).map(w=>({
-      id:w.id, clientId:w.client_id, weekStart:w.week_start, commissionerId:w.commissioner_id||null, percent:w.percent!=null?parseFloat(w.percent):null
-    }));
-    STATE.clientDiscountHistory = (discountHistory||[]).map(h=>({
-      id:h.id, clientId:h.client_id, discountPercent:parseFloat(h.discount_percent)||0, effectiveFromWeek:h.effective_from_week||null
-    }));
+    mapCoreRows(clients, tickets, settlements, withdrawals, transactions, commissioners, commissionerClients, weekDiscounts, weekCommissioners, discountHistory);
   }catch(e){
     LOAD_ERROR = (e && e.message) || 'erro de conexão';
   }
