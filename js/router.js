@@ -216,6 +216,7 @@ function renderAdmin(){
           ${ADMIN_SUBVIEW==='wizard' ? '' : `<button class="btn-primary tb-new" onclick="ADMIN_TAB='apostas';startNewTicket()">${navIcon('plus',15)}<span>Nova Aposta</span></button>`}
           <button class="tb-icon" onclick="doLogout()" title="Sair" aria-label="Sair">${navIcon('logout',17)}</button>
         </header>
+        <div id="bot-alert-bar">${typeof botBarHtml==='function' ? botBarHtml() : ''}</div>
         <main class="page">
           <div class="page-head">
             <h1>${activeItem?activeItem.label:''}</h1>
@@ -226,6 +227,7 @@ function renderAdmin(){
       </div>
     </div>
   `;
+  if(typeof startBotBar==='function') startBotBar();
   const c = document.getElementById('tab-content');
   if(ADMIN_TAB==='apostas') c.innerHTML = renderApostasTab();
   if(ADMIN_TAB==='pendentes') c.innerHTML = renderPendentesTab();
