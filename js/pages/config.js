@@ -321,6 +321,26 @@ function renderBotStatusCard(){
     ${i.code ? `<div style="margin-top:12px;font-family:var(--font-mono);font-size:28px;font-weight:700;letter-spacing:4px;color:var(--gold)">${String(i.code).replace(/</g,'&lt;')}</div>` : ''}
     ${i.ago && i.tone!=='off' ? `<div style="font-size:11px;color:var(--text-muted);margin-top:8px">Último sinal: ${i.ago}</div>` : ''}`;
 }
+// Faixa de aviso no topo do sistema quando o robô está desligado/desconectado (aparece em qualquer aba, atualiza a cada minuto).
+let BOT_BAR_TIMER = null;
+function botBarHtml(){
+  if(!STATE.botStatusOk || !STATE.botStatus) return '';
+  const i = botStatusInfo();
+  if(i.tone==='ok') return '';
+  if(i.tone==='warn' && i.title==='Iniciando…') return '';
+  const red = i.tone==='off';
+  return `<div style="margin:0;padding:9px 16px;font-size:13px;font-weight:600;background:${red?'rgba(239,68,68,.16)':'rgba(234,179,8,.16)'};color:${red?'var(--red,#ef4444)':'var(--gold,#eab308)'};border-bottom:1px solid ${red?'rgba(239,68,68,.35)':'rgba(234,179,8,.35)'};display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${red?'⚠ Robô do WhatsApp: ':'Robô do WhatsApp: '}${i.title}</span><span style="font-weight:400;opacity:.9">${i.text}</span></div>`;
+}
+async function botBarRefresh(){
+  const el = document.getElementById('bot-alert-bar');
+  if(!el){ return; }
+  try{
+    const {data, error} = await supabaseClient.from('bot_status').select('*').eq('id','main').maybeSingle();
+    STATE.botStatusOk = !error; STATE.botStatus = (!error && data) ? data : null;
+  }catch(e){}
+  el.innerHTML = botBarHtml();
+}
+function startBotBar(){ if(!BOT_BAR_TIMER) BOT_BAR_TIMER = setInterval(botBarRefresh, 60000); }
 let BOT_POLL = null;
 async function refreshBotStatus(manual){
   try{
