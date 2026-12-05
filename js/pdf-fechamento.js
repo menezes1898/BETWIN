@@ -101,16 +101,6 @@ async function gerarFechamentoPDF(clientId, opts){
       doc.setFont('helvetica','bold'); doc.setFontSize(opts.size||7); doc.setTextColor(...(opts.color||C.gray));
       doc.text(String(txt).toUpperCase(), x, y, {align:opts.align||'left', charSpace:opts.cs==null?0.35:opts.cs});
     };
-    const trophy = (x, y, h, col)=>{   // x,y = canto superior esquerdo; troféu vetorial
-      const k = h/10;
-      doc.setFillColor(...col); doc.setDrawColor(...col);
-      doc.roundedRect(x+2.2*k, y, 5.6*k, 4.6*k, 0.8*k, 0.8*k, 'F');
-      doc.triangle(x+2.2*k, y+3.2*k, x+7.8*k, y+3.2*k, x+5*k, y+6.6*k, 'F');
-      doc.setLineWidth(0.55*k);
-      doc.ellipse(x+1.7*k, y+1.9*k, 1.5*k, 1.4*k, 'S'); doc.ellipse(x+8.3*k, y+1.9*k, 1.5*k, 1.4*k, 'S');
-      doc.rect(x+4.4*k, y+6*k, 1.2*k, 1.9*k, 'F');
-      doc.roundedRect(x+2.8*k, y+7.8*k, 4.4*k, 1.6*k, 0.5*k, 0.5*k, 'F');
-    };
     const wordmark = (x, y, size, onDark)=>{
       doc.setFont('helvetica','bold'); doc.setFontSize(size);
       doc.setTextColor(...(onDark?[255,255,255]:C.navy)); doc.text('BET', x, y);
@@ -137,7 +127,7 @@ async function gerarFechamentoPDF(clientId, opts){
         doc.addImage(logoData, logoFmt, M, 7+(20-lh)/2, lw, lh); logoDrawn = true;
       }catch(e){ logoDrawn = false; }
     }
-    if(!logoHidden && !logoDrawn){ trophy(M, 6, 13.5, [226,178,70]); wordmark(M+13, 16.5, 20, true); }
+    if(!logoHidden && !logoDrawn){ wordmark(M, 16.5, 22, true); }
     label('Fechamento semanal', PW-M, 14, {align:'right', color:[143,179,220], size:8, cs:0.3});
     label('Período', PW-M, 26, {align:'right', color:[143,179,220], size:6.8});
     doc.setFont('helvetica','bold'); doc.setFontSize(11.5); doc.setTextColor(255,255,255);
