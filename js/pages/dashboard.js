@@ -21,7 +21,7 @@ function renderDashboardTab(){
   if(!DASH_WEEK) DASH_WEEK = weeks[0];
 
   const rows = STATE.clients.map(cl=>{
-    const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && mondayOf(ticketDate(t))===DASH_WEEK);
+    const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && ticketWeek(t)===DASH_WEEK);
     if(tickets.length===0) return null;
     const volume = tickets.reduce((s,t)=>s+t.stake,0);
     const resultado = tickets.reduce((s,t)=>s+ticketProfit(t),0);

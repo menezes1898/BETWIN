@@ -423,6 +423,8 @@ function renderTicketCard(ticket){
 // ---------- resultado por seleção ----------
 async function apSaveMatches(ticketId, extraFields){
   const ticket = STATE.tickets.find(t=>t.id===ticketId);
+  // registra o dia em que cada resultado foi marcado (a aposta conta na semana em que foi resolvida)
+  ticket.matches.forEach(m=>{ if(m.result==='pending') delete m.resultAt; else if(!m.resultAt) m.resultAt = todaySP(); });
   const fields = {matches: ticket.matches, ...(extraFields||{})};
   const {error} = await supabaseClient.from('tickets').update(fields).eq('id', ticketId);
   return error;
@@ -446,9 +448,10 @@ async function setLegResult(ticketId, matchId, result){
   if(!match) return;
   const old = match.result;
   if(old===result) return;
+  const oldAt = match.resultAt; delete match.resultAt;
   match.result = result; apKeep(ticketId);
   const error = await apSaveMatches(ticketId);
-  if(error){ showToast('Erro ao salvar resultado: '+error.message); match.result = old; return; }
+  if(error){ showToast('Erro ao salvar resultado: '+error.message); match.result = old; if(oldAt) match.resultAt = oldAt; else delete match.resultAt; return; }
   logAtividade('resultado', ticket, result+' · '+(match.home||'')+(match.away?' x '+match.away:''));
   render(); renderDetalhe();
 }
@@ -572,6 +575,7 @@ async function liquidarManual(ticketId){
   } else {
     t.matches.forEach(m=>m.result='void');
   }
+  t.matches.forEach((m,i)=>{ if(m.result!==before[i]) delete m.resultAt; });
   apKeep(ticketId);
   const error = await apSaveMatches(ticketId, extra);
   if(error){ showToast('Erro ao salvar resultado: '+error.message); t.matches.forEach((m,i)=>m.result=before[i]); t.odds = beforeOdds; return; }
@@ -817,6 +821,8 @@ function renderWizard(){
           <input type="text" inputmode="decimal" id="match-odd" placeholder="Odds (ex: 2,50 ou 2.50)" autocomplete="off" value="${DRAFT.oddText||''}" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarDetalhe();}"></div>
       </div>
 
+      <div id="scope-box" class="nd-selopts" style="display:none"></div>
+
       <div class="nd-selopts"><span class="nd-grp-l">SELEÇÃO</span><div id="sel-options" class="nd-selopts-list"></div></div>
 
       <div class="nd-foot">
@@ -1055,7 +1061,46 @@ function selectionOptions(kind, home, away){
   }
   return [];
 }
+// ----- "Aplica a": Partida (total do jogo) / Casa / Fora (só um time) -----
+function scopeFamily(marketText){
+  const v = resolveMarket(marketText) || '';
+  if(/^Total de Gols/.test(v) && !/\//.test(v)) return {fam:'Gols', per: /2[ºo]\s*Tempo/.test(v)?' - 2º Tempo':(/\bHT\b|1[ºo]\s*Tempo/.test(v)?' - 1º Tempo':''), asi:/Asi[aá]tico/.test(v)};
+  if(/^Escanteios - /.test(v)) return {fam:'Escanteios', per: /2[ºo]\s*Tempo/.test(v)?' - 2º Tempo':(/1[ºo]\s*Tempo/.test(v)?' - 1º Tempo':''), asi:/Asi[aá]tico/.test(v)};
+  if(/^Cartões - /.test(v)) return {fam:'Cartões', per: /2[ºo]\s*Tempo/.test(v)?' - 2º Tempo':(/1[ºo]\s*Tempo/.test(v)?' - 1º Tempo':''), asi:/Asi[aá]tico/.test(v)};
+  return null;
+}
+function setScope(v){ DRAFT.scope = v; refreshScope(); }
+function refreshScope(){
+  const box = document.getElementById('scope-box'); if(!box) return;
+  const mk = document.getElementById('match-market');
+  const f = mk ? scopeFamily(mk.value) : null;
+  const semEv = document.getElementById('match-sem-evento');
+  if(!f || (semEv && semEv.checked)){ box.style.display='none'; box.innerHTML=''; DRAFT.scope='match'; return; }
+  const t = eventTeamsNow(), cur = DRAFT.scope || 'match';
+  const chip = (v,l)=>`<button type="button" tabindex="-1" class="nd-chip${cur===v?' active':''}" style="${cur===v?'outline:2px solid var(--accent,#7c5cff)':''}" onclick="setScope('${v}')">${evtEsc(l)}</button>`;
+  box.style.display='';
+  box.innerHTML = `<span class="nd-grp-l">APLICA A</span><div class="nd-selopts-list">${chip('match','Partida (os dois times)')}${chip('home','Casa — '+t.home)}${chip('away','Fora — '+t.away)}</div>`;
+}
+function scopedMarketText(marketText, home, away){
+  const f = scopeFamily(marketText); const sc = DRAFT.scope;
+  if(!f || (sc!=='home' && sc!=='away')) return marketText;
+  return f.fam+' do '+(sc==='home'?home:away)+f.per+(f.asi?' - Asiático':'');
+}
+// "Gols do PSV - 1º Tempo" -> {base:'Total de Gols - HT', scope:'home'}
+function unscopeMarket(text, home, away){
+  const m = String(text||'').match(/^(Gols|Escanteios|Cartões) do (.+?)( - (?:1º|2º) Tempo)?( - Asiático)?$/);
+  if(!m) return null;
+  const nt = evtNorm(m[2]), nh = evtNorm(home), na = evtNorm(away);
+  const isH = nh && (nh===nt||nh.includes(nt)||nt.includes(nh)), isA = na && (na===nt||na.includes(nt)||nt.includes(na));
+  if(isH===isA) return null;
+  const first = /1º/.test(m[3]||''), second = /2º/.test(m[3]||''), asi = !!m[4];
+  let base;
+  if(m[1]==='Gols') base = 'Total de Gols'+(second?' - 2o Tempo':(first?(asi?' - HT - Asiático':' - HT'):(asi?' - Asiático':'')));
+  else base = m[1]+' - '+(second?'2º Tempo':(first?'1º Tempo':'Partida'))+(asi?' - Asiático':'');
+  return {base, scope: isH?'home':'away'};
+}
 function refreshSelOptions(){
+  refreshScope();
   const box = document.getElementById('sel-options');
   if(!box) return;
   const mk = document.getElementById('match-market');
@@ -1092,7 +1137,7 @@ function normalizeSelection(kind, text, home, away){
 }
 
 function limparDetalhe(){
-  DRAFT.eventText=''; DRAFT.manualDesc=''; DRAFT.marketText=''; DRAFT.selectionText=''; DRAFT.oddText='';
+  DRAFT.eventText=''; DRAFT.manualDesc=''; DRAFT.marketText=''; DRAFT.selectionText=''; DRAFT.oddText=''; DRAFT.scope='match';
   ['match-event','match-manual-desc','match-market','match-selection','match-odd'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
   const sub = document.getElementById('nd-sub'); if(sub) sub.textContent = DRAFT.semEvento ? 'Aposta de longo prazo' : 'Digite o jogo ou escolha na lista';
   const box = document.getElementById('event-options'); if(box) box.style.display='none';
@@ -1119,7 +1164,7 @@ function addDraftMatch(opts){
     if(!p.home || !p.away){ showToast('Digite os dois times (ex: Flamengo x Palmeiras) ou escolha na lista.'); focusEl('match-event'); return false; }
     home = p.home; away = p.away;
   }
-  const market = resolveMarket(marketText);
+  const market = semEvento ? resolveMarket(marketText) : resolveMarket(scopedMarketText(marketText, home, away));
   if(!market){ showToast('Informe o tipo da aposta (ex: Resultado Final).'); focusEl('match-market'); return false; }
   if(!selection){ showToast('Informe a seleção (ex: Casa, Mais de 2.5, Sim).'); focusEl('match-selection'); return false; }
   if(isNaN(odd) || odd<=0){ showToast('Informe a odd da seleção.'); focusEl('match-odd'); return false; }
@@ -1131,7 +1176,7 @@ function addDraftMatch(opts){
   if(ref) leg.ref = ref;
   DRAFT.editRef = null; DRAFT.editRefTeams = null;
   DRAFT.matches.push(leg);
-  DRAFT.eventText=''; DRAFT.manualDesc=''; DRAFT.marketText=''; DRAFT.selectionText=''; DRAFT.oddText='';
+  DRAFT.eventText=''; DRAFT.manualDesc=''; DRAFT.marketText=''; DRAFT.selectionText=''; DRAFT.oddText=''; DRAFT.scope='match';
   if(!opts.noRender){ render(); refreshSelOptions(); focusEl(semEvento ? 'match-manual-desc' : 'match-event'); }
   return true;
 }
@@ -1155,7 +1200,9 @@ function editDraftMatch(matchId){
   DRAFT.semEvento = semEvento;
   DRAFT.eventText = semEvento ? '' : m.home+' x '+m.away;
   DRAFT.manualDesc = semEvento ? m.home : '';
-  DRAFT.marketText = marketLabelOf(m.market);
+  const un = semEvento ? null : unscopeMarket(m.market, m.home, m.away);
+  DRAFT.marketText = un ? marketLabelOf(un.base) : marketLabelOf(m.market);
+  DRAFT.scope = un ? un.scope : 'match';
   DRAFT.selectionText = m.selection;
   DRAFT.oddText = String(m.odd);
   render();

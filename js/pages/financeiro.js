@@ -131,7 +131,7 @@ function renderClientesFinanceiroTab(){
   const receberContinuo = rows.filter(r=>r.remaining>0).reduce((s,r)=>s+r.remaining,0);
 
   const weekTicketsByClient = {};
-  STATE.tickets.filter(t=>mondayOf(ticketDate(t))===FINANCE_WEEK && ticketResult(t)!=='pending' && ticketResult(t)!=='void').forEach(t=>{
+  STATE.tickets.filter(t=>ticketWeek(t)===FINANCE_WEEK && ticketResult(t)!=='pending' && ticketResult(t)!=='void').forEach(t=>{
     (weekTicketsByClient[t.clientId] = weekTicketsByClient[t.clientId]||[]).push(t);
   });
   let pagarSemana = 0;
@@ -254,7 +254,7 @@ function computeReportForWeekRange(startWeek, endWeek){
   const porCliente = {};
   weeks.forEach(wk=>{
     STATE.clients.forEach(cl=>{
-      const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && mondayOf(ticketDate(t))===wk && ticketResult(t)!=='void');
+      const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && ticketWeek(t)===wk && ticketResult(t)!=='void');
       if(tickets.length===0) return;
       const volumeC = tickets.reduce((s,t)=>s+t.stake,0);
       const resultadoC = tickets.reduce((s,t)=>s+ticketProfit(t),0);

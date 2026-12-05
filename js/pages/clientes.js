@@ -90,9 +90,9 @@ function cdDM(ds){ return ds.slice(8,10)+'/'+ds.slice(5,7); }
 function clientWeekRows(cl){
   const LED = computeClientLedger(cl.id);
   const oldestOpen = (LED.itens.find(i=>Math.abs(i.restante)>=0.5) || {}).key || null;
-  const weeks = Array.from(new Set(STATE.tickets.filter(t=>t.clientId===cl.id).map(t=>mondayOf(ticketDate(t))))).sort().reverse();
+  const weeks = Array.from(new Set(STATE.tickets.filter(t=>t.clientId===cl.id).map(t=>ticketWeek(t)))).sort().reverse();
   return weeks.map(wk=>{
-    const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && mondayOf(ticketDate(t))===wk);
+    const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && ticketWeek(t)===wk);
     const volume = tickets.reduce((s,t)=>s+t.stake,0);
     const resultado = tickets.reduce((s,t)=>s+ticketProfit(t),0);
     const descontoPct = getWeekDiscount(cl, wk);
@@ -508,12 +508,12 @@ function renderClientDiagnostico(cl){
   `;
 }
 function renderClientWeeksList(cl){
-  const weeksSet = new Set(STATE.tickets.filter(t=>t.clientId===cl.id).map(t=>mondayOf(ticketDate(t))));
+  const weeksSet = new Set(STATE.tickets.filter(t=>t.clientId===cl.id).map(t=>ticketWeek(t)));
   const weeks = Array.from(weeksSet).sort().reverse();
   if(weeks.length===0) return '<div class="card"><div class="empty">Esse cliente ainda não tem apostas registradas.</div></div>';
 
   return weeks.map(wk=>{
-    const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && mondayOf(ticketDate(t))===wk);
+    const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && ticketWeek(t)===wk);
     const greenCount = tickets.filter(t=>ticketResult(t)==='green').length;
     const redCount = tickets.filter(t=>ticketResult(t)==='red').length;
     const pendingCount = tickets.filter(t=>ticketResult(t)==='pending').length;

@@ -26,7 +26,7 @@ function fechIrSemanaPassada(){ FECH_WEEK = shiftWeek(mondayOf(todaySP()), -7); 
 function fechRows(){
   const week = fechWeek();
   return STATE.clients.map(cl=>{
-    const tk = STATE.tickets.filter(t=>t.clientId===cl.id && mondayOf(ticketDate(t))===week && ticketResult(t)!=='void');
+    const tk = STATE.tickets.filter(t=>t.clientId===cl.id && ticketWeek(t)===week && ticketResult(t)!=='void');
     if(!tk.length) return null;
     const f = fechamentoCampos(cl.id, week);
     const g = cl.waGroupId ? ((STATE.botGroups.find(x=>x.id===cl.waGroupId)||{}).name || 'grupo vinculado') : '';
