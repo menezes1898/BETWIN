@@ -56,6 +56,7 @@ function ticketDate(ticket){
 // Bilhete vermelho vale desde a primeira seleção vermelha; os demais, desde a última seleção resolvida.
 // Bilhete pendente, ou antigo sem esse registro, continua na data do cadastro. Nunca fica antes do cadastro.
 function ticketResolvedDate(ticket){
+  if(ticket.weekOverride) return ticket.weekOverride;      // semana escolhida à mão (relógio no detalhe da aposta)
   const base = ticketDate(ticket);
   const ms = ticket.matches||[];
   const res = ms.filter(m=>m.result && m.result!=='pending' && m.resultAt);

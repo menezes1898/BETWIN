@@ -27,7 +27,7 @@ function mapCoreRows(clients, tickets, settlements, withdrawals, transactions, c
     id:t.id, clientId:t.client_id, date:t.date, time: t.time ? t.time.slice(0,5) : null,
     stake: parseFloat(t.stake), odds: t.odds!=null ? parseFloat(t.odds) : null, matches: (t.matches||[]).map(m=>(m && typeof m.selection==='string') ? {...m, selection: ouToPt(m.selection)} : m),
     createdAt: t.created_at, ticketNumber: t.ticket_number,
-    createdBy: t.created_by||null, conferido: t.conferido||false, conferidoAt: t.conferido_at||null, conferidoBy: t.conferido_by||null, printPath: t.print_path||null, freebet: t.freebet===true
+    createdBy: t.created_by||null, conferido: t.conferido||false, conferidoAt: t.conferido_at||null, conferidoBy: t.conferido_by||null, printPath: t.print_path||null, weekOverride: t.week_override||null, freebet: t.freebet===true
   }));
   STATE.settlements = (settlements||[]).map(s=>({
     id:s.id, clientId:s.client_id, weekStart:s.week_start, amount:parseFloat(s.amount), paidAt:s.paid_at, excluded:s.excluded||false, createdBy:s.created_by||null
