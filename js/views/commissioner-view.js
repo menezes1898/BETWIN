@@ -16,7 +16,7 @@ function renderCommissionerView(code){
   const rows = STATE.clients.map(cl=>{
     const active = getActiveCommissionersForWeek(cl.id, COMMISSIONER_WEEK).find(a=>a.commissionerId===cm.id);
     if(!active) return null;
-    const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && mondayOf(ticketDate(t))===COMMISSIONER_WEEK && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
+    const tickets = STATE.tickets.filter(t=>t.clientId===cl.id && ticketWeek(t)===COMMISSIONER_WEEK && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
     if(tickets.length===0) return null;
     const volume = tickets.reduce((s,t)=>s+t.stake,0);
     const resultado = tickets.reduce((s,t)=>s+ticketProfit(t),0);

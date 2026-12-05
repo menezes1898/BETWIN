@@ -51,16 +51,16 @@ function renderClientView(code){
   if(CLIENT_WEEK===null){
     const todaySPStr = todaySP();
     const currentWeekMonday = mondayOf(todaySPStr);
-    const hasPendingThisWeek = myTickets.some(t=>mondayOf(ticketDate(t))===currentWeekMonday && ticketResult(t)==='pending');
+    const hasPendingThisWeek = myTickets.some(t=>ticketWeek(t)===currentWeekMonday && ticketResult(t)==='pending');
     if(hasPendingThisWeek){
       CLIENT_WEEK = currentWeekMonday;
     } else {
-      const weeksWithData = Array.from(new Set(myTickets.map(t=>mondayOf(ticketDate(t))))).sort();
+      const weeksWithData = Array.from(new Set(myTickets.map(t=>ticketWeek(t)))).sort();
       CLIENT_WEEK = weeksWithData.length ? weeksWithData[weeksWithData.length-1] : currentWeekMonday;
     }
   }
 
-  const weekTickets = myTickets.filter(t=>mondayOf(ticketDate(t))===CLIENT_WEEK).sort((a,b)=>{
+  const weekTickets = myTickets.filter(t=>ticketWeek(t)===CLIENT_WEEK).sort((a,b)=>{
     const byDate = ticketDate(b).localeCompare(ticketDate(a));
     return byDate!==0 ? byDate : (b.time||'').localeCompare(a.time||'');
   });
