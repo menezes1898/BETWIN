@@ -455,6 +455,28 @@ async function setLegResult(ticketId, matchId, result){
   logAtividade('resultado', ticket, result+' · '+(match.home||'')+(match.away?' x '+match.away:''));
   render(); renderDetalhe();
 }
+// Move a aposta de uma semana para outra nas contas (fechamento, financeiro, dashboard...)
+async function saveTicketWeek(t, value){
+  const old = t.weekOverride||null;
+  t.weekOverride = value;
+  const {error} = await supabaseClient.from('tickets').update({week_override: value}).eq('id', t.id);
+  if(error){
+    t.weekOverride = old;
+    showToast(/week_override|schema cache|column/i.test(error.message||'') ? 'Falta criar a coluna no Supabase (rode o SQL da semana manual).' : 'Erro ao mudar a semana: '+error.message);
+    return false;
+  }
+  logAtividade('semana', t, value ? 'movida para a semana de '+weekLabel(value) : 'semana voltou ao automático');
+  render(); if(DETAIL_ID) renderDetalhe();
+  return true;
+}
+async function moveTicketWeek(ticketId, delta){
+  const t = STATE.tickets.find(x=>x.id===ticketId); if(!t) return;
+  await saveTicketWeek(t, shiftWeek(ticketWeek(t), delta*7));
+}
+async function resetTicketWeek(ticketId){
+  const t = STATE.tickets.find(x=>x.id===ticketId); if(!t) return;
+  await saveTicketWeek(t, null);
+}
 function setDraftMatchResult(matchId, result){
   const m = DRAFT.matches.find(x=>x.id===matchId);
   if(m){ m.result = result; render(); }
@@ -545,6 +567,13 @@ function renderDetalhe(){
           <button class="btn-ghost" onclick="fecharDetalhe();editTicket('${t.id}')">✎ Editar</button>
           <button class="btn-ghost" onclick="fecharDetalhe();duplicateTicket('${t.id}')">⧉ Duplicar</button>
           <button class="btn-ghost dt-danger" onclick="deleteTicket('${t.id}')">🗑 Excluir</button>
+        </div>
+        <div class="dt-sec">🕐 Semana do fechamento</div>
+        <div class="dt-manual" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-ghost" title="Semana anterior" onclick="moveTicketWeek('${t.id}',-1)">◀</button>
+          <div style="flex:1;min-width:150px;text-align:center"><b>${weekLabel(ticketWeek(t))}</b><div class="dt-hint" style="margin:2px 0 0">${t.weekOverride ? 'Definida manualmente' : 'Automática (semana em que a aposta é resolvida)'}</div></div>
+          <button type="button" class="btn-ghost" title="Próxima semana" onclick="moveTicketWeek('${t.id}',1)">▶</button>
+          ${t.weekOverride ? `<button type="button" class="btn-ghost" onclick="resetTicketWeek('${t.id}')">Voltar ao automático</button>` : ''}
         </div>
         <div class="dt-sec">Liquidar a aposta inteira de uma vez</div>
         <div class="dt-manual">
