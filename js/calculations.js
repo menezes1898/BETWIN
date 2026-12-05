@@ -48,7 +48,7 @@ function getActiveCommissionersForWeek(clientId, weekStart){
   return Object.values(byCommissioner).map(l=>({commissionerId:l.commissionerId, percent:l.percent}));
 }
 function grossLossForWeek(clientId, weekStart){
-  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && mondayOf(ticketDate(t))===weekStart && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
+  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekStart && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
   const resultado = tickets.reduce((s,t)=>s+ticketProfit(t),0);
   return resultado<0 ? Math.abs(resultado) : 0;
 }
@@ -82,7 +82,7 @@ function computePartnerShare(clientId, percent, weekStart){
 //  - desconto: a parte dele no desconto dado ao cliente (só existe quando o cliente perde)
 //  - liquido: bruto - desconto (é o mesmo valor de computePartnerShare)
 function computePartnerBreakdown(clientId, percent, weekStart){
-  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && mondayOf(ticketDate(t))===weekStart && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
+  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekStart && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
   const resultadoCliente = tickets.reduce((s,t)=>s+ticketProfit(t),0);
   const bruto = -resultadoCliente * (percent/100);
   const liquido = computePartnerShare(clientId, percent, weekStart);

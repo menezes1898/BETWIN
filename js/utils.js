@@ -52,6 +52,27 @@ function weekLabel(mondayStr){
 function ticketDate(ticket){
   return ticket.date || todaySP();
 }
+// Data em que o bilhete foi RESOLVIDO (e não a do cadastro). Cada seleção guarda 'resultAt' (dia em que o resultado foi marcado).
+// Bilhete vermelho vale desde a primeira seleção vermelha; os demais, desde a última seleção resolvida.
+// Bilhete pendente, ou antigo sem esse registro, continua na data do cadastro. Nunca fica antes do cadastro.
+function ticketResolvedDate(ticket){
+  const base = ticketDate(ticket);
+  const ms = ticket.matches||[];
+  const res = ms.filter(m=>m.result && m.result!=='pending' && m.resultAt);
+  if(!res.length) return base;
+  const reds = res.filter(m=>m.result==='red');
+  let d;
+  if(ms.some(m=>m.result==='red')){
+    if(!reds.length) return base;
+    d = reds.map(m=>m.resultAt).sort()[0];
+  } else {
+    if(ms.some(m=>m.result==='pending')) return base;
+    d = res.map(m=>m.resultAt).sort().pop();
+  }
+  return d && d>base ? d : base;
+}
+// Segunda-feira da semana a que o bilhete pertence nas contas
+function ticketWeek(ticket){ return mondayOf(ticketResolvedDate(ticket)); }
 // Resultado por seleção: 'pending' | 'green' | 'half_green' (meia ganha) | 'red' | 'half_red' (meia perdida) | 'void'
 // Fator da seleção no retorno do bilhete: green = a própria odd; meia ganha = metade ganha na odd e metade devolvida;
 // meia perdida = metade perdida e metade devolvida (0,5); anulada = 1 (não altera a multiplicação); vermelha = 0.
@@ -132,7 +153,7 @@ function resultIconSmall(r){
 }
 function allWeeksSorted(){
   const set = new Set();
-  STATE.tickets.forEach(t=>set.add(mondayOf(ticketDate(t))));
+  STATE.tickets.forEach(t=>set.add(ticketWeek(t)));
   return Array.from(set).sort().reverse();
 }
 

@@ -88,7 +88,7 @@ async function gerarFechamento(clientId){
   if(!cl){ showToast('Cliente não encontrado.'); return; }
   const todaySPStr = todaySP();
   const weekMonday = DASH_WEEK || mondayOf(todaySPStr);
-  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && mondayOf(ticketDate(t))===weekMonday && ticketResult(t)!=='void');
+  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekMonday && ticketResult(t)!=='void');
 
   // Valor Jogado: total de todas as apostas da semana (informativo, inclui pendentes — bate com "Volume" do Dashboard)
   const valorJogado = tickets.reduce((s,t)=>s+t.stake,0);

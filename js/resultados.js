@@ -431,7 +431,7 @@ async function buscarResultados(){
         const i = (t.matches||[]).indexOf(a.m.m), cur = matches[i];
         if(!cur || cur.selection!==a.m.m.selection || cur.home!==a.m.m.home){ a.failed = true; skipped.push({...a, why:'a aposta foi alterada durante a busca; resultado não aplicado'}); return; }
         if(cur.result!=='pending'){ a.failed = true; skipped.push({...a, why:'você já tinha definido essa partida durante a busca; mantive o seu'}); return; }
-        cur.result = a.r; cur.autoNote = a.note || ''; cur.autoAt = new Date().toISOString();
+        cur.result = a.r; cur.resultAt = todaySP(); cur.autoNote = a.note || ''; cur.autoAt = new Date().toISOString();
         aplic.push(a); mudou = true;
       });
       if(!mudou) continue;

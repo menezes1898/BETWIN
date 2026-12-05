@@ -24,10 +24,10 @@ function getParceriaAcertadaSemana(partnerId, weekStart){
 // fechamento pra separar "saldo da semana" do "saldo anterior".
 function computeContinuousBalance(clientId, excludeWeek){
   const cl = STATE.clients.find(c=>c.id===clientId);
-  const resolvedTickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketResult(t)!=='pending' && ticketResult(t)!=='void' && (!excludeWeek || mondayOf(ticketDate(t))!==excludeWeek));
+  const resolvedTickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketResult(t)!=='pending' && ticketResult(t)!=='void' && (!excludeWeek || ticketWeek(t)!==excludeWeek));
   const weekGroups = {};
   resolvedTickets.forEach(t=>{
-    const wk = mondayOf(ticketDate(t));
+    const wk = ticketWeek(t);
     (weekGroups[wk] = weekGroups[wk]||[]).push(t);
   });
   let totalBetAdmin = 0;
@@ -53,7 +53,7 @@ function getWeekSettlementsSum(clientId, weekStart){
 function computeWeekOwedAmount(clientId, weekStart){
   const cl = STATE.clients.find(c=>c.id===clientId);
   if(!cl) return 0;
-  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && mondayOf(ticketDate(t))===weekStart && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
+  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekStart && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
   const resultadoW = tickets.reduce((s,t)=>s+ticketProfit(t),0);
   const descontoW = computeDescontoAmount(cl, resultadoW, weekStart);
   return -applyDescontoSign(cl, resultadoW, descontoW);
@@ -112,14 +112,14 @@ function computeCaixaMovementForWeek(weekStart){
 // uma vez), garantindo que os dois usem exatamente a mesma conta.
 function computeClientReconciliation(cl){
   const clientTickets = STATE.tickets.filter(t=>t.clientId===cl.id);
-  const weeksSet = new Set(clientTickets.map(t=>mondayOf(ticketDate(t))));
+  const weeksSet = new Set(clientTickets.map(t=>ticketWeek(t)));
   const weeks = Array.from(weeksSet).sort().reverse();
 
   let totalBetAdmin = 0;
   const weekBlocks = weeks.map(wk=>{
-    const resolvedTickets = clientTickets.filter(t=>mondayOf(ticketDate(t))===wk && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
-    const pendingTickets = clientTickets.filter(t=>mondayOf(ticketDate(t))===wk && ticketResult(t)==='pending');
-    const voidTickets = clientTickets.filter(t=>mondayOf(ticketDate(t))===wk && ticketResult(t)==='void');
+    const resolvedTickets = clientTickets.filter(t=>ticketWeek(t)===wk && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
+    const pendingTickets = clientTickets.filter(t=>ticketWeek(t)===wk && ticketResult(t)==='pending');
+    const voidTickets = clientTickets.filter(t=>ticketWeek(t)===wk && ticketResult(t)==='void');
     const resultado = resolvedTickets.reduce((s,t)=>s+ticketProfit(t),0);
 
     const weekOverride = STATE.clientWeekDiscounts.find(o=>o.clientId===cl.id && o.weekStart===wk);
@@ -182,7 +182,7 @@ function computeClientLedger(clientId){
   const itens = [];
   const emAberto = STATE.transactions.filter(t=>t.type==='em_aberto' && t.clientId===clientId && !t.excluded).reduce((s,x)=>s+x.amount,0);
   if(Math.abs(emAberto)>=0.005) itens.push({key:'aberto', wk:null, label:'Saldo anterior (em aberto)', owed:emAberto});
-  const weeks = Array.from(new Set(STATE.tickets.filter(t=>t.clientId===clientId).map(t=>mondayOf(ticketDate(t))))).sort();
+  const weeks = Array.from(new Set(STATE.tickets.filter(t=>t.clientId===clientId).map(t=>ticketWeek(t)))).sort();
   weeks.forEach(wk=>{
     const owed = cl ? computeWeekOwedAmount(clientId, wk) : 0;
     if(Math.abs(owed)>=0.005) itens.push({key:wk, wk, label:null, owed});

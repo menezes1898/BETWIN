@@ -45,7 +45,7 @@ async function gerarFechamentoPDF(clientId, opts){
     await ensurePdfLibs();
 
     const weekMonday = (opts && opts.week) || DASH_WEEK || mondayOf(todaySP());
-    const allWeek = STATE.tickets.filter(t=>t.clientId===clientId && mondayOf(ticketDate(t))===weekMonday)
+    const allWeek = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekMonday)
       .sort((a,b)=>ticketDate(a).localeCompare(ticketDate(b)) || (a.time||'').localeCompare(b.time||''));
     const tickets = allWeek.filter(t=>ticketResult(t)!=='void');
 

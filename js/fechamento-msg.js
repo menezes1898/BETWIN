@@ -44,7 +44,7 @@ async function salvarFechamentoTemplate(texto){
 // números do fechamento de UM cliente numa semana (os mesmos do PDF e da imagem)
 function fechamentoCampos(clientId, weekMonday){
   const cl = STATE.clients.find(c=>c.id===clientId); if(!cl) return null;
-  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && mondayOf(ticketDate(t))===weekMonday && ticketResult(t)!=='void');
+  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekMonday && ticketResult(t)!=='void');
   const valorJogado = tickets.reduce((s,t)=>s+t.stake,0);
   const subtotal = tickets.reduce((s,t)=>s+ticketProfit(t),0);
   const descontoPct = getWeekDiscount(cl, weekMonday);
