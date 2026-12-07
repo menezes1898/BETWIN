@@ -795,6 +795,15 @@ function renderWizard(){
         <div class="nd-f-small"><label>Odds (opcional)</label><input type="text" inputmode="decimal" id="ticket-odds" value="${DRAFT.odds||''}" oninput="DRAFT.odds=this.value;updateWizardTotals()" onkeydown="if(event.key==='Enter'){event.preventDefault();focusEl(DRAFT.semEvento?'match-manual-desc':'match-event');}" placeholder="auto"></div>
         <div class="nd-f-small"><label>Lucro</label><input type="text" id="ticket-retorno-display" tabindex="-1" value="${lucro}" placeholder="—" disabled></div>
       </div>
+      ${(()=>{ const et = EDITING_TICKET_ID ? STATE.tickets.find(x=>x.id===EDITING_TICKET_ID) : null; if(!et) return '';
+        return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--border,rgba(255,255,255,.08))">
+          <span style="font-size:12px;opacity:.8">🕐 Semana do fechamento</span>
+          <button type="button" class="btn-ghost" title="Semana anterior" onclick="moveTicketWeek('${et.id}',-1)">◀</button>
+          <b style="min-width:150px;text-align:center">${weekLabel(ticketWeek(et))}</b>
+          <button type="button" class="btn-ghost" title="Próxima semana" onclick="moveTicketWeek('${et.id}',1)">▶</button>
+          <span class="nd-hint">${et.weekOverride ? 'definida manualmente' : 'automática'}</span>
+          ${et.weekOverride ? `<button type="button" class="btn-ghost" onclick="resetTicketWeek('${et.id}')">Voltar ao automático</button>` : ''}
+        </div>`; })()}
     </div>
 
     <div class="card nd-card">
