@@ -404,10 +404,13 @@ function renderRelatorioPeriodoSection(){
 function darBaixa(clientId){ abrirBaixa(clientId); }
 // Janela de baixa: mostra a dívida total do cliente, deixa digitar o valor e mostra EM TEMPO REAL de quais semanas ele vai abater
 // (sempre da mais antiga para a mais nova). A baixa não fica presa a nenhuma semana.
-function abrirBaixa(clientId){
+function abrirBaixa(clientId, forceDir){
   const cl = STATE.clients.find(c=>c.id===clientId); if(!cl) return;
   const L = computeClientLedger(clientId);
-  const dir = L.restante>=0.005 ? 1 : (L.restante<=-0.005 ? -1 : 1);
+  const dir = forceDir || (L.restante>=0.005 ? 1 : (L.restante<=-0.005 ? -1 : 1));
+  // quanto existe em aberto no sentido escolhido (soma das semanas em que o cliente deve, ou das em que você deve)
+  const noSentido = L.itens.reduce((a,i)=> a + ((dir>0 ? i.restante>0.005 : i.restante<-0.005) ? Math.abs(i.restante) : 0), 0);
+  const seg = (d,txt)=>`<button type="button" class="btn-ghost btn-sm" style="${dir===d?'border-color:var(--gold);color:var(--gold);font-weight:700':''}" onclick="abrirBaixa('${clientId}',${d})">${txt}</button>`;
   document.getElementById('baixa-overlay')?.remove();
   const ov = document.createElement('div');
   ov.id = 'baixa-overlay';
@@ -415,10 +418,11 @@ function abrirBaixa(clientId){
   ov.onclick = (e)=>{ if(e.target===ov) ov.remove(); };
   ov.innerHTML = `<div class="card" style="max-width:560px;width:100%;margin:0">
     <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${dir>0?'Receber de':'Pagar a'} ${evtEsc(cl.name)}</h3><button class="btn-ghost btn-sm" onclick="document.getElementById('baixa-overlay').remove()">Fechar</button></div>
-    <p style="font-size:13px;color:var(--text-muted);margin:8px 0 0">${Math.abs(L.restante)<0.005 ? 'Esse cliente está quitado.' : (dir>0?'O cliente deve a você ':'Você deve ao cliente ')+'<b style="color:var(--text)">'+fmtBRL(Math.abs(L.restante))+'</b> no total (todas as semanas somadas). O valor entra sempre abatendo a semana <b>mais antiga</b> primeiro.'}</p>
+    <div style="display:flex;gap:6px;margin:10px 0 0">${seg(1,'Recebi do cliente')}${seg(-1,'Paguei ao cliente')}</div>
+    <p style="font-size:13px;color:var(--text-muted);margin:8px 0 0">${Math.abs(L.restante)<0.005 && noSentido<0.005 ? 'Esse cliente está quitado.' : (dir>0?'Em aberto que o cliente deve a você: ':'Em aberto que você deve ao cliente: ')+'<b style="color:var(--text)">'+fmtBRL(noSentido)+'</b>'+(Math.abs(L.restante)>=0.005?' · saldo líquido geral: '+fmtBRL(Math.abs(L.restante))+(L.restante>=0?' (cliente deve)':' (você deve)'):'')+'. O valor entra sempre abatendo a semana <b>mais antiga</b> daquele sentido primeiro.'}</p>
     <label>Valor ${dir>0?'recebido':'pago'} agora</label>
     <div style="display:flex;gap:8px"><input type="text" inputmode="decimal" id="baixa-valor" placeholder="0,00" autocomplete="off" oninput="baixaPreview('${clientId}',${dir})" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmarBaixa('${clientId}',${dir});}">
-    <button class="btn-ghost" type="button" onclick="document.getElementById('baixa-valor').value='${Math.abs(L.restante).toFixed(2).replace('.',',')}';baixaPreview('${clientId}',${dir})">Quitar tudo</button></div>
+    <button class="btn-ghost" type="button" onclick="document.getElementById('baixa-valor').value='${noSentido.toFixed(2).replace('.',',')}';baixaPreview('${clientId}',${dir})">Quitar tudo</button></div>
     <div id="baixa-preview" style="margin-top:12px"></div>
     <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button class="btn-ghost" onclick="document.getElementById('baixa-overlay').remove()">Cancelar</button><button class="btn-primary" onclick="confirmarBaixa('${clientId}',${dir})">Confirmar baixa</button></div>
   </div>`;
