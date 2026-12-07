@@ -77,7 +77,7 @@ function openClientDetailAt(id, subview){
   render();
 }
 let CLIENT_RETURN_TAB = 'clientes';
-let CLIENT_WK_PAGE = 1, CLIENT_WK_SIZE = 20, CLIENT_WK_OPEN = {};
+let CLIENT_WK_PAGE = 1, CLIENT_WK_SIZE = 20, CLIENT_WK_OPEN = {}, CLIENT_WK_FILTER = 'todas';
 let CLIENT_BETS_Q = '', CLIENT_BETS_STATUS = 'todas', CLIENT_BETS_PAGE = 1;
 function cdResetFilters(){ CLIENT_WK_PAGE = 1; CLIENT_WK_OPEN = {}; CLIENT_BETS_Q = ''; CLIENT_BETS_STATUS = 'todas'; CLIENT_BETS_PAGE = 1; }
 function cdEsc(v){ return String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -179,6 +179,22 @@ function renderClientDetail(id){
 // ---- Semanas (tabela no formato da referência) ----
 function renderClientWeeksTable(cl, rows){
   if(rows.length===0) return '<div class="card"><div class="empty">Esse cliente ainda não tem apostas registradas.</div></div>';
+  const abertas = rows.filter(r=>Math.abs(r.restante)>=0.5);
+  const totAberto = abertas.reduce((a,r)=>a+r.restante,0);
+  const maisAntiga = abertas.length ? abertas[abertas.length-1] : null;
+  const allRows = rows;
+  if(CLIENT_WK_FILTER==='abertas') rows = abertas;
+  const resumo = `<div class="card" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:12px 16px;margin-bottom:10px">
+      ${abertas.length ? `<div><div class="cd-mini">Semanas em aberto</div><b>${abertas.length}</b> <span class="cd-mini">de ${allRows.length}</span></div>
+      <div><div class="cd-mini">${totAberto>=0?'Cliente deve':'Você deve ao cliente'}</div><b class="${totAberto>=0?'profit-pos':'profit-neg'}">${cdNum(Math.abs(totAberto))}</b></div>
+      <div><div class="cd-mini">Mais antiga em aberto</div><b>#${cdWeekNum(maisAntiga.wk)} · ${cdDM(maisAntiga.wk)} a ${cdDM(shiftWeek(maisAntiga.wk,6))}</b></div>`
+      : `<div><span class="chip chip-green">✓ Tudo quitado</span> <span class="cd-mini">nenhuma semana em aberto</span></div>`}
+      <div style="margin-left:auto;display:flex;gap:6px">
+        <button class="btn-ghost btn-sm" style="${CLIENT_WK_FILTER==='todas'?'border-color:var(--gold);color:var(--gold)':''}" onclick="CLIENT_WK_FILTER='todas';CLIENT_WK_PAGE=1;render()">Todas</button>
+        <button class="btn-ghost btn-sm" style="${CLIENT_WK_FILTER==='abertas'?'border-color:var(--gold);color:var(--gold)':''}" onclick="CLIENT_WK_FILTER='abertas';CLIENT_WK_PAGE=1;render()">Só em aberto</button>
+      </div>
+    </div>`;
+  if(rows.length===0) return resumo+'<div class="card"><div class="empty">Nenhuma semana em aberto 🎉</div></div>';
   const size = CLIENT_WK_SIZE, pages = Math.max(1, Math.ceil(rows.length/size));
   if(CLIENT_WK_PAGE>pages) CLIENT_WK_PAGE = pages; if(CLIENT_WK_PAGE<1) CLIENT_WK_PAGE = 1;
   const from = (CLIENT_WK_PAGE-1)*size, slice = rows.slice(from, from+size);
@@ -187,10 +203,17 @@ function renderClientWeeksTable(cl, rows){
     const comLabel = r.comms.length ? r.comms.map(c=>{ const cm = STATE.commissioners.find(x=>x.id===c.commissionerId); return cdEsc((cm?cm.name:'?')+' '+c.percent+'%'); }).join('<br>') : '<span class="v-zero">—</span>';
     const parLabel = r.parts.length ? r.parts.map(c=>{ const pr = STATE.partners.find(x=>x.id===c.partnerId); return cdEsc((pr?pr.name:'?')+' '+c.percent+'%'); }).join('<br>') : '<span class="v-zero">—</span>';
     let pay;
+    const parcial = Math.abs(r.pago)>0.005;
+    const lado = r.restante>=0 ? 'Deve' : 'A pagar';
     if(Math.abs(r.owed)<0.005 && Math.abs(r.pago)<0.005) pay = '<span class="v-zero">—</span>';
-    else if(Math.abs(r.restante)<0.5) pay = '<span class="chip chip-green">Quitado</span>';
-    else if(!r.oldest) pay = `${Math.abs(r.pago)>0.005?'<span class="chip chip-pending" style="margin-right:6px">Parcial</span>':''}<span class="cd-mini" title="As baixas abatem sempre a semana mais antiga primeiro">${r.restante>=0?'Deve':'A pagar'} ${cdNum(Math.abs(r.restante))}</span>`;
-    else pay = `${Math.abs(r.pago)>0.005?'<span class="chip chip-pending" style="margin-right:6px">Parcial</span>':''}<button class="btn-ghost btn-sm" onclick="event.stopPropagation();abrirBaixa('${cl.id}')" title="Registrar pagamento (abate a semana mais antiga primeiro)">${r.restante>=0?'Receber':'Pagar'} ${cdNum(Math.abs(r.restante))}</button>`;
+    else if(Math.abs(r.restante)<0.5) pay = `<span class="chip chip-green" title="Esta semana já foi totalmente paga">✓ Quitada</span>${parcial?`<div class="cd-mini">pago ${cdNum(Math.abs(r.pago))}</div>`:''}`;
+    else {
+      const chip = parcial ? '<span class="chip" style="background:rgba(245,176,65,.16);color:#f5b041">◐ Parcial</span>' : '<span class="chip chip-red">● Em aberto</span>';
+      const resta = r.oldest
+        ? `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();abrirBaixa('${cl.id}')" title="Registrar pagamento (abate a semana mais antiga primeiro)">${r.restante>=0?'Receber':'Pagar'} ${cdNum(Math.abs(r.restante))}</button>`
+        : `<span class="cd-mini" title="As baixas abatem sempre a semana mais antiga primeiro">${lado} ${cdNum(Math.abs(r.restante))}</span>`;
+      pay = `${chip}<div style="margin-top:3px">${resta}</div>${parcial?`<div class="cd-mini">pago ${cdNum(Math.abs(r.pago))}</div>`:''}`;
+    }
     return `
       <tr class="cd-row ${open?'open':''}" onclick="toggleClientWeek('${r.wk}')">
         <td class="left"><b>#${cdWeekNum(r.wk)}</b> · ${cdDM(r.wk)} a ${cdDM(shiftWeek(r.wk,6))}</td>
@@ -206,7 +229,7 @@ function renderClientWeeksTable(cl, rows){
       </tr>
       ${open ? `<tr class="cd-sub"><td colspan="10">${renderClientWeekBets(r)}</td></tr>` : ''}`;
   };
-  return `
+  return resumo+`
     <div class="card tbl-card">
       <div class="tbl-scroll"><table class="dash-table cd-table">
         <thead><tr><th>Período</th><th>Apostas</th><th>Volume</th><th>Saldo</th><th>Desconto</th><th>Comissão</th><th>Comissionado</th><th>Parceiros</th><th>Líquido</th><th>Pagamento</th></tr></thead>
