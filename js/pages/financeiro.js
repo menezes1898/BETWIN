@@ -423,14 +423,14 @@ function abrirBaixa(clientId, forceDir, wk){
     ${wi ? `<div style="margin:10px 0 0;font-size:12.5px;color:var(--text-muted)">Baixa só desta semana. <a href="#" onclick="event.preventDefault();abrirBaixa('${clientId}')" style="color:var(--gold)">Fazer baixa geral (abate da mais antiga)</a></div>` : `<div style="display:flex;gap:6px;margin:10px 0 0">${seg(1,'Recebi do cliente')}${seg(-1,'Paguei ao cliente')}</div>`}
     <p style="font-size:13px;color:var(--text-muted);margin:8px 0 0">${Math.abs(L.restante)<0.005 && noSentido<0.005 ? 'Esse cliente está quitado.' : (wi ? 'Falta nesta semana: ' : (dir>0?'Em aberto que o cliente deve a você: ':'Em aberto que você deve ao cliente: '))+'<b style="color:var(--text)">'+fmtBRL(noSentido)+'</b>'+(Math.abs(L.restante)>=0.005?' · saldo líquido geral: '+fmtBRL(Math.abs(L.restante))+(L.restante>=0?' (cliente deve)':' (você deve)'):'')+'. O valor entra sempre abatendo a semana <b>mais antiga</b> daquele sentido primeiro.'}</p>
     <label>Valor ${dir>0?'recebido':'pago'} agora</label>
-    <div style="display:flex;gap:8px"><input type="text" inputmode="decimal" id="baixa-valor" placeholder="0,00" autocomplete="off" oninput="baixaPreview('${clientId}',${dir},${wi?`'${wk}'`:'null'})" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmarBaixa('${clientId}',${dir},${wi?`'${wk}'`:'null'});}">
+    <div style="display:flex;gap:8px"><input type="text" inputmode="decimal" id="baixa-valor" placeholder="0,00" ${wi?`value="${noSentido.toFixed(2).replace('.',',')}"`:''} autocomplete="off" oninput="baixaPreview('${clientId}',${dir},${wi?`'${wk}'`:'null'})" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmarBaixa('${clientId}',${dir},${wi?`'${wk}'`:'null'});}">
     <button class="btn-ghost" type="button" onclick="document.getElementById('baixa-valor').value='${noSentido.toFixed(2).replace('.',',')}';baixaPreview('${clientId}',${dir},${wi?`'${wk}'`:'null'})">${wi?'Quitar semana':'Quitar tudo'}</button></div>
     <div id="baixa-preview" style="margin-top:12px"></div>
     <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button class="btn-ghost" onclick="document.getElementById('baixa-overlay').remove()">Cancelar</button><button class="btn-primary" onclick="confirmarBaixa('${clientId}',${dir},${wi?`'${wk}'`:'null'})">Confirmar baixa</button></div>
   </div>`;
   document.body.appendChild(ov);
   baixaPreview(clientId, dir, wk||null);
-  setTimeout(()=>{ const i = document.getElementById('baixa-valor'); if(i) i.focus(); }, 50);
+  setTimeout(()=>{ const i = document.getElementById('baixa-valor'); if(i){ i.focus(); if(i.value) i.select(); } }, 50);
 }
 function baixaLerValor(){
   const v = parseFloat(String((document.getElementById('baixa-valor')||{}).value||'').replace(/\./g,'').replace(',','.'));
