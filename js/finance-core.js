@@ -22,9 +22,11 @@ function getParceriaAcertadaSemana(partnerId, weekStart){
 // resolvidas + saldo em aberto, descontando tudo que já foi pago em qualquer semana.
 // excludeWeek (opcional) tira uma semana específica do cálculo das apostas — usado no
 // fechamento pra separar "saldo da semana" do "saldo anterior".
+// Com excludeWeek: devolve o saldo ANTERIOR àquela semana — só entram as semanas ANTES dela (nunca a própria nem as
+// semanas seguintes) e só os pagamentos que não pertencem a ela nem a semanas posteriores.
 function computeContinuousBalance(clientId, excludeWeek){
   const cl = STATE.clients.find(c=>c.id===clientId);
-  const resolvedTickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketResult(t)!=='pending' && ticketResult(t)!=='void' && (!excludeWeek || ticketWeek(t)!==excludeWeek));
+  const resolvedTickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketResult(t)!=='pending' && ticketResult(t)!=='void' && (!excludeWeek || ticketWeek(t)<excludeWeek));
   const weekGroups = {};
   resolvedTickets.forEach(t=>{
     const wk = ticketWeek(t);
@@ -41,7 +43,7 @@ function computeContinuousBalance(clientId, excludeWeek){
   const totalOwed = totalBetAdmin + emAbertoAmount;
   // Pagamentos presos à semana excluída ficam de fora: eles pertencem àquela semana (aparecem no "saldo da semana"
   // do fechamento), e não ao saldo anterior. O total geral continua o mesmo.
-  const totalPaid = STATE.settlements.filter(x=>x.clientId===clientId && !x.excluded && !(excludeWeek && x.weekStart===excludeWeek)).reduce((a,x)=>a+x.amount,0);
+  const totalPaid = STATE.settlements.filter(x=>x.clientId===clientId && !x.excluded && !(excludeWeek && x.weekStart && x.weekStart>=excludeWeek)).reduce((a,x)=>a+x.amount,0);
   return totalOwed - totalPaid;
 }
 // Soma dos pagamentos/baixas presos a UMA semana específica daquele cliente ("Marcar como pago" da semana).
