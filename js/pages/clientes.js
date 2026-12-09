@@ -209,9 +209,7 @@ function renderClientWeeksTable(cl, rows){
     else if(Math.abs(r.restante)<0.5) pay = `<span class="chip chip-green" title="Esta semana já foi totalmente paga">✓ Quitada</span>${parcial?`<div class="cd-mini">pago ${cdNum(Math.abs(r.pago))}</div>`:''}`;
     else {
       const chip = parcial ? '<span class="chip" style="background:rgba(245,176,65,.16);color:#f5b041">◐ Parcial</span>' : '<span class="chip chip-red">● Em aberto</span>';
-      const resta = r.oldest
-        ? `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();abrirBaixa('${cl.id}')" title="Registrar pagamento (abate a semana mais antiga primeiro)">${r.restante>=0?'Receber':'Pagar'} ${cdNum(Math.abs(r.restante))}</button>`
-        : `<span class="cd-mini" title="As baixas abatem sempre a semana mais antiga primeiro">${lado} ${cdNum(Math.abs(r.restante))}</span>`;
+      const resta = `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();abrirBaixa('${cl.id}',null,'${r.wk}')" title="Dar baixa só nesta semana">${r.restante>=0?'Receber':'Pagar'} ${cdNum(Math.abs(r.restante))}</button>`;
       pay = `${chip}<div style="margin-top:3px">${resta}</div>${parcial?`<div class="cd-mini">pago ${cdNum(Math.abs(r.pago))}</div>`:''}`;
     }
     return `
@@ -342,7 +340,7 @@ function renderClientPaymentsTab(cl, saldoDev){
         <div><div class="cd-kl">Saldo atual</div><div style="font-family:var(--font-mono);font-size:22px;font-weight:700" class="${saldoDev>0.01?'profit-pos':(saldoDev<-0.01?'profit-neg':'v-zero')}">${fmtBRL(Math.abs(saldoDev))}</div><div class="cd-mini">${saldoDev>0.01?'o cliente deve a você':(saldoDev<-0.01?'você deve ao cliente':'sem saldo pendente')} · já registrado em baixas: ${fmtBRL(totalPago)}</div></div>
         <button class="btn-primary" onclick="abrirBaixa('${cl.id}')">+ Registrar pagamento</button>
       </div>
-      <p class="cd-mini" style="margin:10px 0 0">Cada pagamento abate a dívida <b>da semana mais antiga para a mais nova</b>, somando todas as semanas. Tudo entra no Caixa do Financeiro.</p>
+      <p class="cd-mini" style="margin:10px 0 0">O botão <b>Receber/Pagar</b> de cada semana dá baixa só naquela semana. Este botão (baixa geral) abate <b>da semana mais antiga para a mais nova</b>. Tudo entra no Caixa do Financeiro.</p>
     </div>
     ${(()=>{ const L = computeClientLedger(cl.id); if(!L.itens.length) return ''; return `<div class="card"><h3>Dívida por semana <span style="font-size:12px;color:var(--text-muted);font-weight:400">(mais antiga primeiro)</span></h3>
       <div class="tbl-scroll"><table class="dash-table cd-table"><thead><tr><th class="left">Semana</th><th>Gerou</th><th>Baixado</th><th>Resta</th></tr></thead><tbody>
