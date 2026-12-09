@@ -177,7 +177,7 @@ function roundRect(ctx,x,y,w,h,r){
 // Junta TODAS as baixas do cliente num bolo só (não importa a qual semana foram presas) e abate das semanas
 // da mais antiga para a mais nova. O saldo em aberto (dívida antiga) entra como o item mais antigo de todos.
 // Perspectiva sua: positivo = o cliente deve a você. Soma de tudo bate com computeContinuousBalance.
-function computeClientLedger(clientId){
+function computeClientLedger(clientId, extra){
   const cl = STATE.clients.find(c=>c.id===clientId);
   const itens = [];
   const emAberto = STATE.transactions.filter(t=>t.type==='em_aberto' && t.clientId===clientId && !t.excluded).reduce((s,x)=>s+x.amount,0);
@@ -187,28 +187,41 @@ function computeClientLedger(clientId){
     const owed = cl ? computeWeekOwedAmount(clientId, wk) : 0;
     if(Math.abs(owed)>=0.005) itens.push({key:wk, wk, label:null, owed});
   });
-  const totalPago = STATE.settlements.filter(x=>x.clientId===clientId && !x.excluded).reduce((a,x)=>a+x.amount,0);
-  let pool = totalPago;
+  const sets = STATE.settlements.filter(x=>x.clientId===clientId && !x.excluded).map(x=>({amount:x.amount, weekStart:x.weekStart||null}));
+  (extra||[]).forEach(x=>sets.push({amount:x.amount, weekStart:x.weekStart||null}));
+  const totalPago = sets.reduce((a,x)=>a+x.amount,0);
+  // 1) baixa dada numa semana específica (week_start) abate ESSA semana primeiro; o que passar do valor dela volta pro bolo geral
+  let pool = 0;
+  const alvo = {};
+  sets.forEach(x=>{
+    const it = x.weekStart ? itens.find(i=>i.wk===x.weekStart) : null;
+    if(it) alvo[it.key] = (alvo[it.key]||0) + x.amount; else pool += x.amount;
+  });
   itens.forEach(it=>{
-    let a = 0;
-    if(it.owed>0 && pool>0){ a = Math.min(pool, it.owed); }
-    else if(it.owed<0 && pool<0){ a = Math.max(pool, it.owed); }
-    it.pago = a; it.restante = it.owed - a; pool -= a;
+    const t = alvo[it.key]||0; let a = 0;
+    if(it.owed>0 && t>0) a = Math.min(t, it.owed);
+    else if(it.owed<0 && t<0) a = Math.max(t, it.owed);
+    it.pago = a; pool += (t - a);
+  });
+  // 2) o bolo geral (baixas sem semana + sobras) abate da semana mais antiga para a mais nova
+  itens.forEach(it=>{
+    const falta = it.owed - it.pago; let a = 0;
+    if(falta>0 && pool>0) a = Math.min(pool, falta);
+    else if(falta<0 && pool<0) a = Math.max(pool, falta);
+    it.pago += a; pool -= a; it.restante = it.owed - it.pago;
   });
   const totalOwed = itens.reduce((s,i)=>s+i.owed,0);
   return {itens, totalOwed, totalPago, credito: pool, restante: totalOwed - totalPago, byWeek: Object.fromEntries(itens.filter(i=>i.wk).map(i=>[i.wk, i]))};
 }
-// Simula uma baixa nova (valor com sinal: + recebido / − pago) e devolve o que mudaria em cada item, sem gravar nada.
-function simulateSettlement(clientId, amount){
-  const L = computeClientLedger(clientId);
-  let pool = amount;
+// Simula uma baixa nova (valor com sinal: + recebido / − pago), opcionalmente presa a uma semana, sem gravar nada.
+function simulateSettlement(clientId, amount, weekStart){
+  const L0 = computeClientLedger(clientId);
+  const L1 = computeClientLedger(clientId, [{amount, weekStart: weekStart||null}]);
   const out = [];
-  L.itens.forEach(it=>{
-    if(Math.abs(it.restante)<0.005) return;
-    let a = 0;
-    if(it.restante>0 && pool>0) a = Math.min(pool, it.restante);
-    else if(it.restante<0 && pool<0) a = Math.max(pool, it.restante);
-    if(Math.abs(a)>=0.005){ out.push({...it, abate:a, ficaria: it.restante-a}); pool -= a; }
+  L1.itens.forEach((it,i)=>{
+    const before = L0.itens[i];
+    const a = it.pago - (before ? before.pago : 0);
+    if(Math.abs(a)>=0.005) out.push({...it, abate:a, ficaria: it.restante});
   });
-  return {abates: out, sobra: pool, antes: L.restante, depois: L.restante - amount};
+  return {abates: out, sobra: L1.credito, antes: L0.restante, depois: L1.restante};
 }
