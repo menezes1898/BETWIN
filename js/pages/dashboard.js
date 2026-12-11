@@ -39,8 +39,11 @@ function renderDashboardTab(){
     // fatia do parceiro no resultado do cliente (0 a 1): a BetWin fica com o resto
     const X = applyDescontoSign(cl, resultado, desconto);
     const partPct = getActivePartnersForWeek(cl.id, DASH_WEEK).reduce((s,a)=>s+a.percent,0);
-    const eff = Math.abs(X)>=0.005 ? Math.max(-1, Math.min(1, parceria/(-X))) : 0;
-    return {id:cl.id, name:cl.name, code:cl.code, tickets, volume, resultado, desconto, descontoPct, comissao, parceria, liquido, perf, eff, partPct};
+    const rawEff = Math.abs(X)>=0.005 ? parceria/(-X) : 0;
+    // fatia fora de 0–100% = parceria que não bate com o resultado da semana (ex.: cliente de repasse/descarga): não escala, só avisa
+    const estranha = Math.abs(parceria)>=0.005 && (rawEff<-0.0005 || rawEff>1.0005);
+    const eff = estranha ? 0 : rawEff;
+    return {id:cl.id, name:cl.name, code:cl.code, tickets, volume, resultado, desconto, descontoPct, comissao, parceria, liquido, perf, eff, partPct, estranha};
   }).filter(Boolean).map(r=> (DASH_VIEW==='betwin' && Math.abs(r.eff)>=0.0005)
       ? {...r, volume:r.volume*(1-r.eff), resultado:r.resultado*(1-r.eff), desconto:r.desconto*(1-r.eff), parceria:0, real:true}
       : (DASH_VIEW==='betwin' ? {...r, parceria:0} : r)
@@ -136,7 +139,7 @@ function renderDashboardTab(){
         <tbody>
         ${rows.map(r=>`
           <tr>
-            <td class="left"><div class="cl-cell"><a class="cl-name cl-link" href="javascript:void(0)" onclick="openClientFromDashboard('${r.id}')" title="Abrir a página do cliente">${r.name}</a>${(V && r.real) ? `<span class="chip" title="Parceria: aqui aparece só a sua parte" style="margin-left:6px;font-size:10px">🤝 sua parte ${fmtNum((1-r.eff)*100)}%</span>` : ''}<a class="ic-act" href="${baseUrl}#cliente=${r.code}" target="_blank" title="Abrir relatório do cliente">${ICO_EXT}</a><button class="ic-act" onclick="gerarFechamento('${r.id}')" title="Gerar imagem de fechamento">${ICO_RECEIPT}</button><button class="ic-act" onclick="gerarFechamentoPDF('${r.id}')" title="Baixar fechamento em PDF (com os jogos da semana)">${ICO_PDF}</button></div></td>
+            <td class="left"><div class="cl-cell"><a class="cl-name cl-link" href="javascript:void(0)" onclick="openClientFromDashboard('${r.id}')" title="Abrir a página do cliente">${r.name}</a>${(V && r.estranha) ? `<span class="chip" title="A parceria desse cliente não bate com o resultado da semana — aparece o valor cheio. Abra o cliente e confira/apague a parceria (✎)." style="margin-left:6px;font-size:10px;color:var(--gold)">⚠ conferir parceria</span>` : ''}${(V && r.real) ? `<span class="chip" title="Parceria: aqui aparece só a sua parte" style="margin-left:6px;font-size:10px">🤝 sua parte ${fmtNum((1-r.eff)*100)}%</span>` : ''}<a class="ic-act" href="${baseUrl}#cliente=${r.code}" target="_blank" title="Abrir relatório do cliente">${ICO_EXT}</a><button class="ic-act" onclick="gerarFechamento('${r.id}')" title="Gerar imagem de fechamento">${ICO_RECEIPT}</button><button class="ic-act" onclick="gerarFechamentoPDF('${r.id}')" title="Baixar fechamento em PDF (com os jogos da semana)">${ICO_PDF}</button></div></td>
             <td>${countBadges(r.tickets)}</td>
             <td class="num strong">${fmtNum(r.volume)}</td>
             <td class="num ${cls(r.resultado)}">${num(r.resultado)}</td>
