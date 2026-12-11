@@ -21,7 +21,7 @@ function renderPartnerView(code){
   const rows = STATE.clients.map(cl=>{
     const active = getActivePartnersForWeek(cl.id, PARTNER_WEEK).find(a=>a.partnerId===pt.id);
     if(!active) return null;
-    const bd = computePartnerBreakdown(cl.id, active.percent, PARTNER_WEEK);
+    const bd = computePartnerBreakdown(cl.id, active, PARTNER_WEEK);
     if(bd.volume===0) return null;
     return {name: cl.name, percent: active.percent, ...bd};
   }).filter(Boolean);
