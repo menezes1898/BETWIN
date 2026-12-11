@@ -681,7 +681,11 @@ let WEEK_PART_EDIT = null;
 function editWeekPartners(clientId, weekStart){
   const cur = getActivePartnersForWeek(clientId, weekStart);
   const ids = new Set([...cur.map(c=>c.partnerId), ...STATE.partnerClients.filter(l=>l.clientId===clientId).map(l=>l.partnerId)]);
-  WEEK_PART_EDIT = {clientId, weekStart, soSemana:true, list:Array.from(ids).map(pid=>{ const c = cur.find(x=>x.partnerId===pid); return {partnerId:pid, percent:c?c.percent:0, orig:c?c.percent:0}; })};
+  WEEK_PART_EDIT = {clientId, weekStart, soSemana:true, list:Array.from(ids).map(pid=>{ const c = cur.find(x=>x.partnerId===pid); 
+    // parceria "parcial": criada no meio da semana, então só cobre parte das apostas (o resto fica sem parceiro)
+    const totalTk = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekStart && ticketResult(t)!=='void').length;
+    const cobertas = c ? c.segs.reduce((n,sg)=>n+sg.tickets.length,0) : 0;
+    return {partnerId:pid, percent:c?c.percent:0, orig:c?c.percent:0, parcial: !!c && cobertas<totalTk}; })};
   renderWeekPartEditOverlay();
 }
 function renderWeekPartEditOverlay(){
@@ -694,7 +698,7 @@ function renderWeekPartEditOverlay(){
     <p style="font-size:12px;color:var(--text-muted);margin-top:0">Muda só a <b>demonstração interna da BetWin</b>. O fechamento e os valores do cliente não mudam. Use 0% para tirar o parceiro dessa semana.</p>
     ${list.length===0 ? '<div class="empty">Nenhum parceiro vinculado a esse cliente.</div>' : list.map((c,i)=>{ const pt = STATE.partners.find(x=>x.id===c.partnerId); return `
       <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)">
-        <span style="flex:1;font-size:13px">${pt?pt.name:'?'}</span>
+        <span style="flex:1;font-size:13px">${pt?pt.name:'?'}${c.parcial?'<div style="font-size:11px;color:var(--gold)">cobre só parte das apostas da semana — salve para valer na semana toda</div>':''}</span>
         <input type="number" value="${c.percent}" min="0" max="100" step="0.1" style="width:70px" onchange="WEEK_PART_EDIT.list[${i}].percent=parseFloat(this.value)||0">
         <span style="font-size:12px;color:var(--text-muted)">%</span>
       </div>`; }).join('')}
@@ -716,7 +720,7 @@ function cancelWeekPartEdit(){ WEEK_PART_EDIT = null; const ov = document.getEle
 async function saveWeekPartEdit(){
   const {clientId, weekStart, list, soSemana} = WEEK_PART_EDIT;
   const nextWk = shiftWeek(weekStart, 7);
-  const mudou = list.filter(c=>Math.abs((parseFloat(c.percent)||0)-c.orig)>=0.0001);
+  const mudou = list.filter(c=>c.parcial || Math.abs((parseFloat(c.percent)||0)-c.orig)>=0.0001);
   if(!mudou.length){ cancelWeekPartEdit(); return; }
   const upsert = async (pid, wk, percent)=>{
     const ex = STATE.partnerClients.find(l=>l.clientId===clientId && l.partnerId===pid && l.effectiveFromWeek===wk && !l.startAt);
