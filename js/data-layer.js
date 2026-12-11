@@ -76,7 +76,7 @@ async function loadPublicScope(scope){
   const R = data || {};
   mapCoreRows(R.clients||[], R.tickets||[], R.settlements||[], [], R.transactions||[], R.commissioners||[], R.commissioner_clients||[], R.client_week_discount||[], R.client_week_commissioners||[], R.client_discount_history||[]);
   STATE.partners = (R.partners||[]).map(p=>({id:p.id, name:p.name, phone:'', code:p.code||''}));
-  STATE.partnerClients = (R.partner_clients||[]).map(pc=>({id:pc.id, partnerId:pc.partner_id, clientId:pc.client_id, percent:parseFloat(pc.percent)||0, effectiveFromWeek:pc.effective_from_week||null}));
+  STATE.partnerClients = (R.partner_clients||[]).map(pc=>({id:pc.id, partnerId:pc.partner_id, clientId:pc.client_id, percent:parseFloat(pc.percent)||0, effectiveFromWeek:pc.effective_from_week||null, startAt:pc.start_at||null}));
   STATE.accountMeetings = (R.account_meetings||[]).map(x=>({id:x.id, name:x.name||'', code:x.code||'', clientIds:Array.isArray(x.client_ids)?x.client_ids:[], extras:Array.isArray(x.extras)?x.extras:[], createdAt:x.created_at}));
   STATE.accountMeetingsOk = true;
   STATE.profiles = []; STATE.whatsappGroups = []; STATE.botValidators = []; STATE.botGroups = []; STATE.botStatus = null;
@@ -129,7 +129,7 @@ async function loadState(){
     STATE.botValidators = (!err15 && botValidators) ? botValidators.map(v=>({id:v.id, name:v.name||'', phone:v.phone||'', monitorar:v.monitorar!==false})) : [];
     // partners / partner_clients (Parcerias) também são opcionais até rodar a migração.
     STATE.partners = (!err13 && partners) ? partners.map(p=>({id:p.id, name:p.name, phone:p.phone||'', code:p.code||''})) : [];
-    STATE.partnerClients = (!err14 && partnerClients) ? partnerClients.map(pc=>({id:pc.id, partnerId:pc.partner_id, clientId:pc.client_id, percent:parseFloat(pc.percent)||0, effectiveFromWeek:pc.effective_from_week||null})) : [];
+    STATE.partnerClients = (!err14 && partnerClients) ? partnerClients.map(pc=>({id:pc.id, partnerId:pc.partner_id, clientId:pc.client_id, percent:parseFloat(pc.percent)||0, effectiveFromWeek:pc.effective_from_week||null, startAt:pc.start_at||null})) : [];
     // status do robô (opcional até rodar o SQL do status)
     try{
       const {data: bs, error: bse} = await supabaseClient.from('bot_status').select('*').eq('id','main').maybeSingle();

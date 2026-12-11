@@ -57,35 +57,78 @@ function computeCommissionAmount(clientId, percent, weekStart){
 }
 
 // ---------- PARCERIAS (sócio do resultado do cliente) ----------
-// Parceiros ativos de um cliente numa semana, pela linha do tempo dos vínculos (cada mudança de %
-// vale só a partir da semana em que foi feita; semanas passadas mantêm a % antiga).
-function getActivePartnersForWeek(clientId, weekStart){
-  const applicable = STATE.partnerClients.filter(l=>l.clientId===clientId && (!l.effectiveFromWeek || l.effectiveFromWeek<=weekStart));
-  const byPartner = {};
-  applicable.forEach(l=>{
-    const existing = byPartner[l.partnerId];
-    if(!existing || (l.effectiveFromWeek||'0000-00-00') > (existing.effectiveFromWeek||'0000-00-00')){
-      byPartner[l.partnerId] = l;
-    }
+// Regra: cada APOSTA usa o vínculo de parceria vigente para ela:
+//  - o vínculo precisa valer na semana da aposta (effectiveFromWeek <= semana; vazio = sempre);
+//  - se o vínculo tem startAt (momento em que foi feito), ele NÃO vale para apostas lançadas antes disso — assim uma
+//    parceria nova nunca pega apostas antigas, nem as de semanas passadas que só foram resolvidas depois;
+//  - entre os vínculos válidos do mesmo parceiro, vale o mais recente (semana de vigência, depois o momento).
+// Vínculos antigos (sem startAt) funcionam como sempre funcionaram: a % da semana vale para todas as apostas dela.
+function partnerLinkFor(clientId, partnerId, weekStart, createdAt){
+  const created = createdAt ? Date.parse(createdAt) : NaN;
+  let best = null, bestKey = '';
+  STATE.partnerClients.forEach(l=>{
+    if(l.clientId!==clientId || l.partnerId!==partnerId) return;
+    if(l.effectiveFromWeek && l.effectiveFromWeek>weekStart) return;
+    const st = l.startAt ? Date.parse(l.startAt) : NaN;
+    if(!isNaN(st) && !isNaN(created) && st>created) return;
+    const key = (l.effectiveFromWeek||'0000-00-00')+'|'+String(isNaN(st)?0:st).padStart(16,'0');
+    if(!best || key>bestKey){ best = l; bestKey = key; }
   });
-  return Object.values(byPartner).map(l=>({partnerId:l.partnerId, percent:l.percent}));
+  return best;
+}
+// Parceiros ativos de um cliente numa semana. Cada item: {partnerId, percent (a % mais recente), segs:[{percent, tickets}]}
+function getActivePartnersForWeek(clientId, weekStart){
+  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekStart && ticketResult(t)!=='void');
+  const ids = Array.from(new Set(STATE.partnerClients.filter(l=>l.clientId===clientId).map(l=>l.partnerId)));
+  const out = [];
+  ids.forEach(pid=>{
+    const groups = {};
+    tickets.forEach(t=>{
+      const l = partnerLinkFor(clientId, pid, weekStart, t.createdAt);
+      if(l){ (groups[l.id] = groups[l.id] || {link:l, tickets:[]}).tickets.push(t); }
+    });
+    if(tickets.length===0){
+      const l = partnerLinkFor(clientId, pid, weekStart, null);
+      if(l && !l.startAt) groups[l.id] = {link:l, tickets:[]};
+    }
+    const gl = Object.values(groups);
+    if(!gl.length) return;
+    let latest = gl[0].link;
+    gl.forEach(g=>{ const a = (g.link.effectiveFromWeek||'')+'|'+(g.link.startAt||''), b = (latest.effectiveFromWeek||'')+'|'+(latest.startAt||''); if(a>b) latest = g.link; });
+    out.push({partnerId:pid, percent:latest.percent, segs:gl.map(g=>({percent:g.link.percent, tickets:g.tickets}))});
+  });
+  return out;
+}
+function owedForTickets(clientId, weekStart, tickets){
+  const cl = STATE.clients.find(c=>c.id===clientId);
+  if(!cl) return 0;
+  const done = tickets.filter(t=>ticketResult(t)!=='pending' && ticketResult(t)!=='void');
+  const res = done.reduce((s,t)=>s+ticketProfit(t),0);
+  return -applyDescontoSign(cl, res, computeDescontoAmount(cl, res, weekStart));
+}
+function partnerSegs(clientId, a, weekStart){
+  if(a && typeof a==='object') return a.segs;
+  return [{percent:a, tickets: STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekStart)}];
 }
 // Parte do parceiro no resultado da semana, já com o desconto do cliente.
 // Positivo = você paga pro parceiro (o cliente perdeu: ele leva a % do que sobrou pra você).
 // Negativo = o parceiro paga pra você (o cliente ganhou: ele banca a mesma % do ganho).
-function computePartnerShare(clientId, percent, weekStart){
-  return computeWeekOwedAmount(clientId, weekStart) * (percent/100);
+// 'a' é o item de getActivePartnersForWeek (ou só um número de %, que vale para a semana toda).
+function computePartnerShare(clientId, a, weekStart){
+  return partnerSegs(clientId, a, weekStart).reduce((s,sg)=>s + owedForTickets(clientId, weekStart, sg.tickets)*(sg.percent/100), 0);
 }
 // Detalhe da parte do parceiro numa semana, no ponto de vista DELE (positivo = ele recebe):
-//  - resultadoCliente: resultado do cliente na semana (negativo = cliente perdeu)
+//  - resultadoCliente: resultado do cliente (só das apostas que contam para ele; negativo = cliente perdeu)
 //  - bruto: a % dele em cima do resultado bruto (cliente perdeu 1.000 a 30% => +300; ganhou 1.000 => -300)
 //  - desconto: a parte dele no desconto dado ao cliente (só existe quando o cliente perde)
 //  - liquido: bruto - desconto (é o mesmo valor de computePartnerShare)
-function computePartnerBreakdown(clientId, percent, weekStart){
-  const tickets = STATE.tickets.filter(t=>t.clientId===clientId && ticketWeek(t)===weekStart && ticketResult(t)!=='pending' && ticketResult(t)!=='void');
-  const resultadoCliente = tickets.reduce((s,t)=>s+ticketProfit(t),0);
-  const bruto = -resultadoCliente * (percent/100);
-  const liquido = computePartnerShare(clientId, percent, weekStart);
-  const desconto = bruto - liquido;
-  return {resultadoCliente, bruto, desconto, liquido, volume: tickets.reduce((s,t)=>s+t.stake,0)};
+function computePartnerBreakdown(clientId, a, weekStart){
+  let resultadoCliente = 0, bruto = 0, volume = 0;
+  partnerSegs(clientId, a, weekStart).forEach(sg=>{
+    const done = sg.tickets.filter(t=>ticketResult(t)!=='pending' && ticketResult(t)!=='void');
+    const r = done.reduce((s,t)=>s+ticketProfit(t),0);
+    resultadoCliente += r; bruto += -r*(sg.percent/100); volume += done.reduce((s,t)=>s+t.stake,0);
+  });
+  const liquido = computePartnerShare(clientId, a, weekStart);
+  return {resultadoCliente, bruto, desconto: bruto - liquido, liquido, volume};
 }
