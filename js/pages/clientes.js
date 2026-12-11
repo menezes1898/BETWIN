@@ -699,6 +699,7 @@ function renderWeekPartEditOverlay(){
         <span style="font-size:12px;color:var(--text-muted)">%</span>
       </div>`; }).join('')}
     ${toAdd.length ? `<label>Adicionar parceiro</label><select id="week-part-add-select"><option value="">Selecione…</option>${toAdd.map(pt=>`<option value="${pt.id}">${pt.name}</option>`).join('')}</select>
+      <label>Porcentagem da parceria (%)</label><input type="number" id="week-part-add-pct" min="0" max="100" step="0.1" placeholder="Ex.: 50" inputmode="decimal">
       <div style="margin-top:10px"><button class="btn-ghost btn-full" onclick="addToWeekPartEdit()">+ Adicionar</button></div>` : ''}
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px"><input type="checkbox" ${soSemana?'checked':''} onchange="WEEK_PART_EDIT.soSemana=this.checked" style="width:auto"> Valer só para essa semana (as seguintes continuam como estão)</label>
     <div class="row" style="margin-top:14px"><div><button class="btn-ghost btn-full" onclick="cancelWeekPartEdit()">Cancelar</button></div><div><button class="btn-primary btn-full" onclick="saveWeekPartEdit()">Salvar</button></div></div>
@@ -706,7 +707,10 @@ function renderWeekPartEditOverlay(){
 }
 function addToWeekPartEdit(){
   const sel = document.getElementById('week-part-add-select'); if(!sel || !sel.value) return;
-  WEEK_PART_EDIT.list.push({partnerId:sel.value, percent:0, orig:0}); renderWeekPartEditOverlay();
+  const pctEl = document.getElementById('week-part-add-pct');
+  const pct = Math.max(0, Math.min(100, parseFloat(String(pctEl?pctEl.value:'').replace(',','.'))));
+  if(!(pct>0)){ showToast('Informe a porcentagem da parceria.'); if(pctEl) pctEl.focus(); return; }
+  WEEK_PART_EDIT.list.push({partnerId:sel.value, percent:pct, orig:0}); renderWeekPartEditOverlay();
 }
 function cancelWeekPartEdit(){ WEEK_PART_EDIT = null; const ov = document.getElementById('week-part-overlay'); if(ov) ov.remove(); }
 async function saveWeekPartEdit(){
