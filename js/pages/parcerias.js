@@ -84,7 +84,7 @@ function renderPartnerDetail(id){
   });
   const totalWeek = Array.from(uniqueClientIds).reduce((s,clientId)=>{
     const active = getActivePartnersForWeek(clientId, weekMonday).find(a=>a.partnerId===id);
-    return active ? s + computePartnerShare(clientId, active.percent, weekMonday) : s;
+    return active ? s + computePartnerShare(clientId, active, weekMonday) : s;
   }, 0);
   const acertada = getParceriaAcertadaSemana(id, weekMonday);
   const jaAcertado = Math.abs(totalWeek)>=0.01 && Math.abs(acertada - totalWeek) < 0.01;
@@ -130,7 +130,7 @@ function renderPartnerDetail(id){
       ${links.length===0 ? '<div class="empty">Nenhum cliente vinculado ainda.</div>' : links.map(l=>{
         const cl = STATE.clients.find(c=>c.id===l.clientId);
         const isActive = activeLinkIdByClient[l.clientId] === l.id;
-        const bd = isActive ? computePartnerBreakdown(l.clientId, l.percent, weekMonday) : null;
+        const bd = isActive ? computePartnerBreakdown(l.clientId, getActivePartnersForWeek(l.clientId, weekMonday).find(a=>a.partnerId===id) || l.percent, weekMonday) : null;
         const share = bd ? bd.liquido : 0;
         return `
         <div class="match-row" style="${isActive?'':'opacity:0.55'}">
@@ -227,8 +227,18 @@ function selectPartnerClientOption(id){
   const box = document.getElementById('partner-client-options');
   box.style.display='none'; box.innerHTML='';
 }
+// Parceria nova vale a partir do MOMENTO em que é feita (start_at): não pega apostas lançadas antes disso.
+// Se a coluna start_at ainda não existe no banco, grava sem ela (comportamento antigo) e avisa.
+async function insertPartnerLink(row){
+  let r = await supabaseClient.from('partner_clients').insert({...row, start_at: new Date().toISOString()}).select().single();
+  if(r.error && /start_at|schema cache|column/i.test(r.error.message||'')){
+    r = await supabaseClient.from('partner_clients').insert(row).select().single();
+    if(!r.error) showToast('Parceria salva, mas falta criar a coluna start_at no Supabase (rode o SQL) para valer só a partir de agora.');
+  }
+  return r;
+}
 function pushPartnerLinkToState(data){
-  STATE.partnerClients.push({id:data.id, partnerId:data.partner_id, clientId:data.client_id, percent:parseFloat(data.percent)||0, effectiveFromWeek:data.effective_from_week||null});
+  STATE.partnerClients.push({id:data.id, partnerId:data.partner_id, clientId:data.client_id, percent:parseFloat(data.percent)||0, effectiveFromWeek:data.effective_from_week||null, startAt:data.start_at||null});
 }
 async function addPartnerLink(partnerId){
   const clientId = document.getElementById('new-partner-client-id').value;
@@ -236,7 +246,7 @@ async function addPartnerLink(partnerId){
   if(!clientId){ showToast('Busque e selecione um cliente na lista.'); return; }
   if(isNaN(percent) || percent<0 || percent>100){ showToast('Informe a porcentagem (0 a 100).'); return; }
   const effectiveFromWeek = mondayOf(todaySP());
-  const {data, error} = await supabaseClient.from('partner_clients').insert({partner_id: partnerId, client_id: clientId, percent, effective_from_week: effectiveFromWeek}).select().single();
+  const {data, error} = await insertPartnerLink({partner_id: partnerId, client_id: clientId, percent, effective_from_week: effectiveFromWeek});
   if(error){ showToast('Erro ao vincular cliente: '+error.message); return; }
   pushPartnerLinkToState(data);
   render();
@@ -249,7 +259,7 @@ async function editPartnerLinkPercent(linkId){
   const percent = parseFloat(String(input).replace(',','.'));
   if(isNaN(percent) || percent<0 || percent>100){ showToast('Valor inválido.'); return; }
   const effectiveFromWeek = mondayOf(todaySP());
-  const {data, error} = await supabaseClient.from('partner_clients').insert({partner_id: link.partnerId, client_id: link.clientId, percent, effective_from_week: effectiveFromWeek}).select().single();
+  const {data, error} = await insertPartnerLink({partner_id: link.partnerId, client_id: link.clientId, percent, effective_from_week: effectiveFromWeek});
   if(error){ showToast('Erro ao atualizar: '+error.message); return; }
   pushPartnerLinkToState(data);
   render();

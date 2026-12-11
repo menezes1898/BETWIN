@@ -100,7 +100,7 @@ function clientWeekRows(cl){
     const comms = getActiveCommissionersForWeek(cl.id, wk);
     const comissao = comms.reduce((s,a)=>s+computeCommissionAmount(cl.id, a.percent, wk),0);
     const parts = getActivePartnersForWeek(cl.id, wk);
-    const parceria = parts.reduce((s,a)=>s+computePartnerShare(cl.id, a.percent, wk),0);
+    const parceria = parts.reduce((s,a)=>s+computePartnerShare(cl.id, a, wk),0);
     const liquido = applyDescontoSign(cl, resultado, desconto) - comissao + parceria;
     const owed = computeWeekOwedAmount(cl.id, wk);                         // perspectiva sua: positivo = cliente deve a você
     const it = LED.byWeek[wk];
@@ -221,7 +221,7 @@ function renderClientWeeksTable(cl, rows){
         <td class="num">${r.desconto>0?`<b>${cdNum(r.desconto)}</b>`:'<span class="v-zero">0,00</span>'} <button class="cd-pen" onclick="event.stopPropagation();editWeekDiscount('${cl.id}','${r.wk}',${r.descontoPct})" title="Editar o desconto só dessa semana">✎</button><div class="cd-mini">${r.descontoPct}%</div></td>
         <td class="num">${r.comissao>0?`<b class="cd-gold">${cdNum(r.comissao)}</b>`:'<span class="v-zero">0,00</span>'}</td>
         <td>${comLabel} <button class="cd-pen" onclick="event.stopPropagation();editWeekCommissioners('${cl.id}','${r.wk}')" title="Editar comissionados só dessa semana">✎</button></td>
-        <td>${parLabel}${Math.abs(r.parceria)>=0.005?`<div class="cd-mini ${r.parceria>0?'profit-neg':'profit-pos'}">${cdNum(-r.parceria)}</div>`:''}</td>
+        <td>${parLabel} <button class="cd-pen" onclick="event.stopPropagation();editWeekPartners('${cl.id}','${r.wk}')" title="Editar a parceria só dessa semana (só a demonstração interna da BetWin)">✎</button>${Math.abs(r.parceria)>=0.005?`<div class="cd-mini ${r.parceria>0?'profit-neg':'profit-pos'}">${cdNum(-r.parceria)}</div>`:''}</td>
         <td class="num ${cdCls(r.liquido)}"><b>${cdNum(r.liquido)}</b></td>
         <td onclick="event.stopPropagation()">${pay}</td>
       </tr>
@@ -675,6 +675,70 @@ function addToWeekCommEdit(){
   if(!id) return;
   WEEK_COMM_EDIT.list.push({commissionerId:id, percent:0});
   renderWeekCommEditOverlay();
+}
+// ---- Parceria de uma semana (só a demonstração interna da BetWin; o cliente não vê nem muda nada) ----
+let WEEK_PART_EDIT = null;
+function editWeekPartners(clientId, weekStart){
+  const cur = getActivePartnersForWeek(clientId, weekStart);
+  const ids = new Set([...cur.map(c=>c.partnerId), ...STATE.partnerClients.filter(l=>l.clientId===clientId).map(l=>l.partnerId)]);
+  WEEK_PART_EDIT = {clientId, weekStart, soSemana:true, list:Array.from(ids).map(pid=>{ const c = cur.find(x=>x.partnerId===pid); return {partnerId:pid, percent:c?c.percent:0, orig:c?c.percent:0}; })};
+  renderWeekPartEditOverlay();
+}
+function renderWeekPartEditOverlay(){
+  let ov = document.getElementById('week-part-overlay');
+  if(!ov){ ov = document.createElement('div'); ov.id='week-part-overlay'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;'; document.body.appendChild(ov); }
+  const {weekStart, list, soSemana} = WEEK_PART_EDIT;
+  const toAdd = STATE.partners.filter(pt=>!list.some(l=>l.partnerId===pt.id));
+  ov.innerHTML = `<div class="card" style="max-width:400px;width:100%;margin:0;max-height:85vh;overflow-y:auto">
+    <h3>Parceria — semana de ${weekLabel(weekStart)}</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-top:0">Muda só a <b>demonstração interna da BetWin</b>. O fechamento e os valores do cliente não mudam. Use 0% para tirar o parceiro dessa semana.</p>
+    ${list.length===0 ? '<div class="empty">Nenhum parceiro vinculado a esse cliente.</div>' : list.map((c,i)=>{ const pt = STATE.partners.find(x=>x.id===c.partnerId); return `
+      <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)">
+        <span style="flex:1;font-size:13px">${pt?pt.name:'?'}</span>
+        <input type="number" value="${c.percent}" min="0" max="100" step="0.1" style="width:70px" onchange="WEEK_PART_EDIT.list[${i}].percent=parseFloat(this.value)||0">
+        <span style="font-size:12px;color:var(--text-muted)">%</span>
+      </div>`; }).join('')}
+    ${toAdd.length ? `<label>Adicionar parceiro</label><select id="week-part-add-select"><option value="">Selecione…</option>${toAdd.map(pt=>`<option value="${pt.id}">${pt.name}</option>`).join('')}</select>
+      <div style="margin-top:10px"><button class="btn-ghost btn-full" onclick="addToWeekPartEdit()">+ Adicionar</button></div>` : ''}
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px"><input type="checkbox" ${soSemana?'checked':''} onchange="WEEK_PART_EDIT.soSemana=this.checked" style="width:auto"> Valer só para essa semana (as seguintes continuam como estão)</label>
+    <div class="row" style="margin-top:14px"><div><button class="btn-ghost btn-full" onclick="cancelWeekPartEdit()">Cancelar</button></div><div><button class="btn-primary btn-full" onclick="saveWeekPartEdit()">Salvar</button></div></div>
+  </div>`;
+}
+function addToWeekPartEdit(){
+  const sel = document.getElementById('week-part-add-select'); if(!sel || !sel.value) return;
+  WEEK_PART_EDIT.list.push({partnerId:sel.value, percent:0, orig:0}); renderWeekPartEditOverlay();
+}
+function cancelWeekPartEdit(){ WEEK_PART_EDIT = null; const ov = document.getElementById('week-part-overlay'); if(ov) ov.remove(); }
+async function saveWeekPartEdit(){
+  const {clientId, weekStart, list, soSemana} = WEEK_PART_EDIT;
+  const nextWk = shiftWeek(weekStart, 7);
+  const mudou = list.filter(c=>Math.abs((parseFloat(c.percent)||0)-c.orig)>=0.0001);
+  if(!mudou.length){ cancelWeekPartEdit(); return; }
+  const upsert = async (pid, wk, percent)=>{
+    const ex = STATE.partnerClients.find(l=>l.clientId===clientId && l.partnerId===pid && l.effectiveFromWeek===wk && !l.startAt);
+    if(ex){
+      const {error} = await supabaseClient.from('partner_clients').update({percent}).eq('id', ex.id);
+      if(error) throw error; ex.percent = percent; return;
+    }
+    const {data, error} = await supabaseClient.from('partner_clients').insert({partner_id:pid, client_id:clientId, percent, effective_from_week:wk}).select().single();
+    if(error) throw error; pushPartnerLinkToState(data);
+  };
+  try{
+    for(const c of mudou){
+      const novo = Math.max(0, Math.min(100, parseFloat(c.percent)||0));
+      // o que valia na semana seguinte ANTES de mexer (para restaurar quando o ajuste é só dessa semana)
+      let restaurar = null;
+      if(soSemana && !STATE.partnerClients.some(l=>l.clientId===clientId && l.partnerId===c.partnerId && l.effectiveFromWeek===nextWk)){
+        const prox = partnerLinkFor(clientId, c.partnerId, nextWk, null);
+        restaurar = prox ? prox.percent : 0;
+      }
+      await upsert(c.partnerId, weekStart, novo);
+      if(restaurar!==null) await upsert(c.partnerId, nextWk, restaurar);
+    }
+  }catch(e){ showToast('Erro ao salvar a parceria: '+(e.message||e)); return; }
+  try{ if(typeof logAtividade==='function') logAtividade('parceria', {id:null, clientId}, 'parceria da semana '+weekLabel(weekStart)+' ajustada'); }catch(e){}
+  showToast('Parceria da semana atualizada.');
+  cancelWeekPartEdit(); render();
 }
 function cancelWeekCommEdit(){
   WEEK_COMM_EDIT = null;

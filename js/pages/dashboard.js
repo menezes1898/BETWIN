@@ -1,3 +1,6 @@
+// Visão do painel: 'betwin' = só a parte real da BetWin (clientes com parceria entram só com a sua fatia); 'geral' = valores cheios.
+let DASH_VIEW = (()=>{ try{ return localStorage.getItem('betwin_dash_view')==='geral' ? 'geral' : 'betwin'; }catch(e){ return 'betwin'; } })();
+function setDashView(v){ DASH_VIEW = v==='geral' ? 'geral' : 'betwin'; try{ localStorage.setItem('betwin_dash_view', DASH_VIEW); }catch(e){} render(); }
 function countBadges(tickets){
   let green=0, red=0, pending=0, voidCount=0;
   tickets.forEach(t=>{
@@ -30,11 +33,19 @@ function renderDashboardTab(){
     const activeCommissioners = getActiveCommissionersForWeek(cl.id, DASH_WEEK);
     const comissao = activeCommissioners.reduce((s,a)=>s+computeCommissionAmount(cl.id, a.percent, DASH_WEEK),0);
     // Parceria: positivo = você paga ao parceiro (cliente perdeu), negativo = parceiro paga a você (cliente ganhou).
-    const parceria = getActivePartnersForWeek(cl.id, DASH_WEEK).reduce((s,a)=>s+computePartnerShare(cl.id, a.percent, DASH_WEEK),0);
+    const parceria = getActivePartnersForWeek(cl.id, DASH_WEEK).reduce((s,a)=>s+computePartnerShare(cl.id, a, DASH_WEEK),0);
     const liquido = applyDescontoSign(cl, resultado, desconto) - comissao + parceria;
     const perf = volume>0 ? (resultado/volume*100) : 0;
-    return {id:cl.id, name:cl.name, code:cl.code, tickets, volume, resultado, desconto, descontoPct, comissao, parceria, liquido, perf};
-  }).filter(Boolean).sort((a,b)=>a.resultado-b.resultado);
+    // fatia do parceiro no resultado do cliente (0 a 1): a BetWin fica com o resto
+    const X = applyDescontoSign(cl, resultado, desconto);
+    const partPct = getActivePartnersForWeek(cl.id, DASH_WEEK).reduce((s,a)=>s+a.percent,0);
+    const eff = Math.abs(X)>=0.005 ? Math.max(-1, Math.min(1, parceria/(-X))) : 0;
+    return {id:cl.id, name:cl.name, code:cl.code, tickets, volume, resultado, desconto, descontoPct, comissao, parceria, liquido, perf, eff, partPct};
+  }).filter(Boolean).map(r=> (DASH_VIEW==='betwin' && Math.abs(r.eff)>=0.0005)
+      ? {...r, volume:r.volume*(1-r.eff), resultado:r.resultado*(1-r.eff), desconto:r.desconto*(1-r.eff), parceria:0, real:true}
+      : (DASH_VIEW==='betwin' ? {...r, parceria:0} : r)
+  ).sort((a,b)=>a.resultado-b.resultado);
+  const V = DASH_VIEW==='betwin';
 
   const totalVolume = rows.reduce((s,r)=>s+r.volume,0);
   const totalResultado = rows.reduce((s,r)=>s+r.resultado,0);
@@ -100,34 +111,38 @@ function renderDashboardTab(){
       </div>
 
       <div class="card rs-card">
-        <div class="rs-title">${ICO_CHART}<span class="rs-tt">Geral</span></div>
+        <div class="rs-title">${ICO_CHART}<span class="rs-tt">${V?'BetWin':'Geral'}</span></div>
         ${resRow('Apostas', `<b>${allTickets.length}</b> ${countBadges(allTickets)}`)}
         ${resRow('Volume', `<b>${fmtNum(totalVolume)}</b>`)}
         ${resRow('Resultado', `<b class="${cls(resumoResultado)}">${num(resumoResultado)}</b>`)}
         ${resRow('Desconto', `<b class="${totalDesconto>0?'profit-neg':'v-zero'}">${num(-totalDesconto)}</b>`)}
         ${resRow('Comissão', `<b class="${totalComissao>0?'profit-neg':'v-zero'}">${num(-totalComissao)}</b>`)}
-        ${Math.abs(totalParceria)>=0.005 ? resRow('Parceria', `<b class="${cls(resumoParceria)}">${num(resumoParceria)}</b>`) : ''}
+        ${(!V && Math.abs(totalParceria)>=0.005) ? resRow('Parceria', `<b class="${cls(resumoParceria)}">${num(resumoParceria)}</b>`) : ''}
         ${resRow('Líquido', `<b class="${cls(resumoLiquido)}">${num(resumoLiquido)}</b>`, 'rs-total')}
       </div>
     </div>
 
     <div class="card tbl-card">
-      <div class="tbl-tabs"><div class="tbl-tab">${ICO_USERS}<span>Clientes (${rows.length})</span></div></div>
+      <div class="tbl-tabs" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><div class="tbl-tab">${ICO_USERS}<span>Clientes (${rows.length})</span></div>
+        <div style="display:flex;gap:6px;padding:6px 12px">
+          <button class="btn-ghost btn-sm" style="${V?'border-color:var(--gold);color:var(--gold);font-weight:700':''}" onclick="setDashView('betwin')" title="Só a parte real da BetWin (clientes com parceria entram só com a sua fatia)">Visão BetWin</button>
+          <button class="btn-ghost btn-sm" style="${!V?'border-color:var(--gold);color:var(--gold);font-weight:700':''}" onclick="setDashView('geral')" title="Valores cheios, sem separar a parte do parceiro">Visão geral</button>
+        </div></div>
       ${rows.length===0 ? '<div class="empty">Nenhuma aposta nessa semana.</div>' : `
-      <div class="tbl-note">Visão do cliente: resultado negativo = o cliente perdeu (a banca ganha). O quadro Geral mostra o mesmo valor do seu lado (verde = lucro seu).</div>
+      <div class="tbl-note">${V ? 'Visão BetWin: nos clientes com parceria (🤝) aparece só a sua parte — volume, resultado e desconto já sem a fatia do parceiro. ' : 'Visão geral: valores cheios, parceria separada na coluna. '}Resultado negativo = o cliente perdeu (a banca ganha). O quadro ao lado mostra o mesmo valor do seu lado (verde = lucro seu).</div>
       <div class="tbl-scroll">
       <table class="dash-table">
-        <thead><tr><th>Cliente</th><th>Apostas</th><th>Volume</th><th>Resultado</th><th>Desconto</th><th>Comissão</th><th>Parceria</th><th>Perf.</th><th>Líquido</th></tr></thead>
+        <thead><tr><th>Cliente</th><th>Apostas</th><th>Volume</th><th>Resultado</th><th>Desconto</th><th>Comissão</th>${V?'':'<th>Parceria</th>'}<th>Perf.</th><th>Líquido</th></tr></thead>
         <tbody>
         ${rows.map(r=>`
           <tr>
-            <td class="left"><div class="cl-cell"><a class="cl-name cl-link" href="javascript:void(0)" onclick="openClientFromDashboard('${r.id}')" title="Abrir a página do cliente">${r.name}</a><a class="ic-act" href="${baseUrl}#cliente=${r.code}" target="_blank" title="Abrir relatório do cliente">${ICO_EXT}</a><button class="ic-act" onclick="gerarFechamento('${r.id}')" title="Gerar imagem de fechamento">${ICO_RECEIPT}</button><button class="ic-act" onclick="gerarFechamentoPDF('${r.id}')" title="Baixar fechamento em PDF (com os jogos da semana)">${ICO_PDF}</button></div></td>
+            <td class="left"><div class="cl-cell"><a class="cl-name cl-link" href="javascript:void(0)" onclick="openClientFromDashboard('${r.id}')" title="Abrir a página do cliente">${r.name}</a>${(V && r.real) ? `<span class="chip" title="Parceria: aqui aparece só a sua parte" style="margin-left:6px;font-size:10px">🤝 sua parte ${fmtNum((1-r.eff)*100)}%</span>` : ''}<a class="ic-act" href="${baseUrl}#cliente=${r.code}" target="_blank" title="Abrir relatório do cliente">${ICO_EXT}</a><button class="ic-act" onclick="gerarFechamento('${r.id}')" title="Gerar imagem de fechamento">${ICO_RECEIPT}</button><button class="ic-act" onclick="gerarFechamentoPDF('${r.id}')" title="Baixar fechamento em PDF (com os jogos da semana)">${ICO_PDF}</button></div></td>
             <td>${countBadges(r.tickets)}</td>
             <td class="num strong">${fmtNum(r.volume)}</td>
             <td class="num ${cls(r.resultado)}">${num(r.resultado)}</td>
             <td class="num">${r.desconto>0 ? `<div class="dsc"><b>${fmtNum(r.desconto)}</b><small>${r.descontoPct||0}%</small></div>` : '<span class="v-zero">0,00</span>'}</td>
             <td class="num">${r.comissao>0 ? `<b class="cm">${fmtNum(r.comissao)}</b>` : '<span class="v-zero">0,00</span>'}</td>
-            <td class="num ${Math.abs(r.parceria)>=0.005?(r.parceria>0?'profit-neg':'profit-pos'):'v-zero'}">${num(-r.parceria)}</td>
+            ${V?'':`<td class="num ${Math.abs(r.parceria)>=0.005?(r.parceria>0?'profit-neg':'profit-pos'):'v-zero'}">${num(-r.parceria)}</td>`}
             <td class="num perf">${pct(r.perf)}</td>
             <td class="num ${cls(r.liquido)}">${num(r.liquido)}</td>
           </tr>
@@ -139,7 +154,7 @@ function renderDashboardTab(){
           <td class="num ${cls(totalResultado)}">${num(totalResultado)}</td>
           <td class="num">${totalDesconto>0 ? fmtNum(totalDesconto) : '<span class="v-zero">0,00</span>'}</td>
           <td class="num">${totalComissao>0 ? `<b class="cm">${fmtNum(totalComissao)}</b>` : '<span class="v-zero">0,00</span>'}</td>
-          <td class="num ${Math.abs(totalParceria)>=0.005?(totalParceria>0?'profit-neg':'profit-pos'):'v-zero'}">${num(-totalParceria)}</td>
+          ${V?'':`<td class="num ${Math.abs(totalParceria)>=0.005?(totalParceria>0?'profit-neg':'profit-pos'):'v-zero'}">${num(-totalParceria)}</td>`}
           <td class="num perf">${pct(totalVolume>0 ? (totalResultado/totalVolume)*100 : 0)}</td>
           <td class="num ${cls(totalLiquido)}">${num(totalLiquido)}</td>
         </tr>
