@@ -153,7 +153,7 @@ function renderClientDetail(id){
       <div class="cd-attrs">
         ${attr('Desconto padrão', (cl.discount||0)+'%')}
         ${attr('Comissionado', comNow.length?cdEsc(comNow.join(', ')):'—')}
-        ${attr('Parceiros', parNow.length?cdEsc(parNow.join(', ')):'—')}
+        ${attr('Parceiros', (parNow.length?cdEsc(parNow.join(', ')):'—')+` <button class="cd-pen" onclick="editWeekPartners('${cl.id}','${curWk}')" title="Editar ou remover a parceria">✎</button>`)}
         ${attr('Descarga', cl.isDescarga?'Ativo':'Inativo')}
         ${attr('WhatsApp', cl.phone?cdEsc(cl.phone):'—')}
         ${attr('Grupo (robô)', grp?cdEsc(grp):'Não vinculado')}
@@ -701,6 +701,7 @@ function renderWeekPartEditOverlay(){
         <span style="flex:1;font-size:13px">${pt?pt.name:'?'}${c.parcial?'<div style="font-size:11px;color:var(--gold)">cobre só parte das apostas da semana — salve para valer na semana toda</div>':''}</span>
         <input type="number" value="${c.percent}" min="0" max="100" step="0.1" style="width:70px" onchange="WEEK_PART_EDIT.list[${i}].percent=parseFloat(this.value)||0">
         <span style="font-size:12px;color:var(--text-muted)">%</span>
+        <button class="btn-ghost btn-sm" title="Apagar a parceria deste cliente (todas as semanas)" onclick="removeClientPartnership('${c.partnerId}')">🗑</button>
       </div>`; }).join('')}
     ${toAdd.length ? `<label>Adicionar parceiro</label><select id="week-part-add-select"><option value="">Selecione…</option>${toAdd.map(pt=>`<option value="${pt.id}">${pt.name}</option>`).join('')}</select>
       <label>Porcentagem da parceria (%)</label><input type="number" id="week-part-add-pct" min="0" max="100" step="0.1" placeholder="Ex.: 50" inputmode="decimal">
@@ -715,6 +716,19 @@ function addToWeekPartEdit(){
   const pct = Math.max(0, Math.min(100, parseFloat(String(pctEl?pctEl.value:'').replace(',','.'))));
   if(!(pct>0)){ showToast('Informe a porcentagem da parceria.'); if(pctEl) pctEl.focus(); return; }
   WEEK_PART_EDIT.list.push({partnerId:sel.value, percent:pct, orig:0}); renderWeekPartEditOverlay();
+}
+async function removeClientPartnership(partnerId){
+  const {clientId} = WEEK_PART_EDIT;
+  const pt = STATE.partners.find(x=>x.id===partnerId);
+  if(!confirm('Apagar a parceria com '+(pt?pt.name:'o parceiro')+' deste cliente?\n\nIsso tira a parceria de TODAS as semanas (inclusive as passadas) e não tem como desfazer. Se quiser tirar só de uma semana, use 0% e deixe marcado "só essa semana".')) return;
+  const ids = STATE.partnerClients.filter(l=>l.clientId===clientId && l.partnerId===partnerId).map(l=>l.id);
+  if(!ids.length){ showToast('Nenhum vínculo encontrado.'); return; }
+  const {error} = await supabaseClient.from('partner_clients').delete().in('id', ids);
+  if(error){ showToast('Erro ao apagar: '+error.message); return; }
+  STATE.partnerClients = STATE.partnerClients.filter(l=>!ids.includes(l.id));
+  try{ if(typeof logAtividade==='function') logAtividade('parceria', {id:null, clientId}, 'parceria com '+(pt?pt.name:'?')+' apagada'); }catch(e){}
+  showToast('Parceria apagada.');
+  cancelWeekPartEdit(); render();
 }
 function cancelWeekPartEdit(){ WEEK_PART_EDIT = null; const ov = document.getElementById('week-part-overlay'); if(ov) ov.remove(); }
 async function saveWeekPartEdit(){
