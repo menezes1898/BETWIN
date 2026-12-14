@@ -5,7 +5,7 @@
 // Tabelas: bot_conferencia (um print por linha), bot_conferencia_grupos (como foi a leitura de cada grupo),
 // bot_conferencia_pedidos (os pedidos de "Conferir agora"). Nada aqui mexe em contas.
 
-let PW = {week:null, rows:[], grupos:[], pedido:null, ok:true, err:'', loaded:null, loading:false, filtro:'abertos', cliente:'', busca:''};
+let PW = {week:null, rows:[], grupos:[], pedido:null, ok:true, err:'', loaded:null, loading:false, filtro:'abertos', cliente:'', busca:'', aberto:'', expTudo:false};
 let PW_POLL = null, PW_POLL_N = 0;
 
 const PW_SIT = {
@@ -14,6 +14,7 @@ const PW_SIT = {
   cancelado_no_grupo: {l:'❌ no grupo',          cor:'var(--text-muted)', ab:false},
   perdido:            {l:'⚠ "vl" perdido',       cor:'var(--red)',    ab:true},
   sem_validacao:      {l:'● Sem validação',      cor:'var(--gold)',   ab:true},
+  enviado_equipe:     {l:'Da equipe (arte)',     cor:'var(--text-muted)', ab:false},
   erro:               {l:'✖ Erro do robô',       cor:'var(--red)',    ab:true},
   sem_cliente:        {l:'? Sem cliente',        cor:'var(--red)',    ab:true},
   aposta_apagada:     {l:'⚠ Aposta apagada',     cor:'var(--red)',    ab:true}
@@ -23,6 +24,12 @@ function pwQuando(iso){
   if(!iso) return '';
   const d = new Date(iso);
   return d.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'});
+}
+function pwQuandoDia(iso){
+  if(!iso) return '';
+  const d = new Date(iso);
+  const dia = d.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',weekday:'short'}).replace('.','');
+  return dia+' '+d.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit'})+' às '+d.toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'});
 }
 function pwAberto(r){ return !r.ignorado && (PW_SIT[r.situacao]||{}).ab; }
 
@@ -121,6 +128,7 @@ function pwBody(){
     ${card(cnt(r=>r.situacao==='lancado'), 'Lançados', 'var(--green)')}
     ${card(cnt(r=>!r.ignorado && r.situacao==='perdido'), '"vl" perdido', cnt(r=>!r.ignorado && r.situacao==='perdido')?'var(--red)':'inherit', 'dá para lançar')}
     ${card(cnt(r=>!r.ignorado && r.situacao==='sem_validacao'), 'Sem validação', cnt(r=>!r.ignorado && r.situacao==='sem_validacao')?'var(--gold)':'inherit', 'ninguém respondeu')}
+    ${cnt(r=>r.situacao==='enviado_equipe') ? card(cnt(r=>r.situacao==='enviado_equipe'), 'Artes da equipe', 'var(--text-muted)', 'não contam') : ''}
     ${card(cnt(r=>!r.ignorado && ['erro','sem_cliente','aposta_apagada'].includes(r.situacao)), 'Erro / sem cliente', cnt(r=>!r.ignorado && ['erro','sem_cliente','aposta_apagada'].includes(r.situacao))?'var(--red)':'inherit')}
   </div>`;
   // grupos que o robô não conseguiu ler direito
@@ -133,6 +141,29 @@ function pwBody(){
   if(!rows.length && !PW.grupos.length){
     return resumo+`<div class="card"><div class="empty">Nenhuma conferência dessa semana ainda. Clique em <b>Conferir agora</b> (o robô precisa estar ligado).</div></div>`;
   }
+  // "provável arte": a mesma pessoa mandou imagem no MESMO minuto em vários grupos (quase sempre é arte/aviso, não aposta)
+  const rajada = new Map();
+  rows.forEach(r=>{ const k = (r.autor||'')+'|'+String(r.sent_at||'').slice(0,16); const g = rajada.get(k) || new Set(); g.add(r.group_id); rajada.set(k, g); });
+  const nRajada = r=>{ const g = rajada.get((r.autor||'')+'|'+String(r.sent_at||'').slice(0,16)); return g ? g.size : 1; };
+  const linha = r=>{
+    const s = PW_SIT[r.situacao] || {l:r.situacao, cor:'inherit'};
+    const podeLancar = r.situacao==='perdido' && r.comando_id && ['vl','ok'].includes(r.comando_tipo) && !r.ignorado;
+    const lancando = r.acao==='lancar' || r.acao==='lancando';
+    const autor = r.autor_nome ? pwEsc(r.autor_nome)+' <span style="color:var(--text-muted)">'+pwEsc(r.autor||'')+'</span>' : pwEsc(r.autor||'');
+    return `<div style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;padding:9px 2px;border-bottom:1px solid var(--line-soft);${r.ignorado?'opacity:.55':''}">
+      <div style="min-width:0;flex:1 1 320px">
+        <div style="font-size:13px"><b>${pwQuandoDia(r.sent_at)}</b> · ${pwEsc(r.client_name||r.group_name||'?')} <span style="color:${s.cor};font-weight:700;margin-left:6px">${s.l}</span></div>
+        <div style="font-size:12px;color:var(--text-muted)">Enviado por ${autor||'?'}${r.legenda?' · “'+pwEsc(r.legenda)+'”':''}</div>
+        ${(r.situacao==='sem_validacao' && nRajada(r)>=3) ? `<div style="font-size:12px;color:var(--gold)">💡 Provável arte: essa pessoa mandou imagem no mesmo minuto em ${nRajada(r)} grupos.</div>` : ''}
+        ${r.comando_texto ? `<div style="font-size:12px">Validador respondeu: <b>${pwEsc(r.comando_texto)}</b>${r.comando_autor?' <span style="color:var(--text-muted)">('+pwEsc(r.comando_autor)+')</span>':''}</div>` : ''}
+        ${r.acao_resultado ? `<div style="font-size:12px;color:var(--gold)">${pwEsc(r.acao_resultado)}</div>` : ''}
+        ${r.nota ? `<div style="font-size:12px;color:var(--text-muted)">Nota: ${pwEsc(r.nota)}</div>` : ''}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${lancando ? '<span style="font-size:12px;color:var(--gold)">⏳ lançando…</span>' : (podeLancar ? `<button class="btn-primary btn-sm" onclick="pwLancar('${r.id}')">Lançar</button>` : '')}
+        ${r.ignorado ? `<button class="btn-ghost btn-sm" onclick="pwIgnorar('${r.id}',false)">Voltar a contar</button>` : (pwAberto(r) ? `<button class="btn-ghost btn-sm" title="Não é aposta (comprovante, conversa…)" onclick="pwIgnorar('${r.id}',true)">Ignorar</button>` : '')}
+      </div></div>`;
+  };
   // por cliente
   const porCli = new Map();
   PW.grupos.forEach(g=>{ if(g.client_id) porCli.set(g.client_id, {id:g.client_id, nome:g.client_name||g.group_name||'?', prints:0, lanc:0, canc:0, aberto:0}); });
@@ -145,7 +176,19 @@ function pwBody(){
   const noSistema = id=>STATE.tickets.filter(t=>t.clientId===id && ticketDate(t)>=semana && ticketDate(t)<fim).length;
   const lista = [...porCli.values()].sort((a,b)=>b.aberto-a.aberto || b.prints-a.prints);
   const tabCli = `<div class="card tbl-card" style="margin-bottom:14px"><div class="tbl-tabs"><div class="tbl-tab"><span>Por cliente</span></div></div><div class="tbl-scroll"><table class="dash-table"><thead><tr><th>Cliente</th><th>Prints</th><th>Lançados</th><th>Cancelados</th><th>Sem lançamento</th><th title="Apostas desse cliente no sistema nessa semana (inclui as lançadas à mão)">Apostas no sistema</th></tr></thead><tbody>
-    ${lista.map(c=>`<tr style="cursor:pointer;${PW.cliente===c.id?'background:var(--surface-3)':''}" onclick="pwFiltrarCliente('${pwEsc(c.id)}')"><td class="left"><b>${pwEsc(c.nome)}</b></td><td class="num">${c.prints}</td><td class="num" style="color:var(--green)">${c.lanc}</td><td class="num">${c.canc}</td><td class="num strong" style="color:${c.aberto?'var(--red)':'inherit'}">${c.aberto||'—'}</td><td class="num">${noSistema(c.id)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Sem dados.</td></tr>'}
+    ${lista.map(c=>{
+      const aberta = PW.aberto===c.id;
+      const meus = rows.filter(r=>(r.client_id||('g:'+r.group_id))===c.id && (PW.expTudo ? true : pwAberto(r))).sort((x,y)=>String(x.sent_at).localeCompare(String(y.sent_at)));
+      const painel = aberta ? `<tr><td colspan="6" style="padding:0;background:var(--surface-2)"><div style="padding:10px 16px 12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px">
+            <b style="font-size:13px">${pwEsc(c.nome)} — ${PW.expTudo?'todos os prints da semana':'prints sem lançamento'} (${meus.length})</b>
+            <label style="font-size:12px;color:var(--text-muted);display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto" ${PW.expTudo?'checked':''} onchange="PW.expTudo=this.checked;pwRepaint()"> mostrar também os lançados</label>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">Use o dia e o horário para achar o print no grupo do WhatsApp e ver se é um jogo ou uma arte. Se não for aposta, clique em <b>Ignorar</b>.</div>
+          ${meus.length ? meus.map(linha).join('') : '<div class="empty" style="font-size:12.5px">Nenhum print sem lançamento desse cliente. 👌</div>'}
+        </div></td></tr>` : '';
+      return `<tr style="cursor:pointer;${aberta?'background:var(--surface-3)':''}" onclick="pwAbrirCliente('${pwEsc(c.id)}')"><td class="left"><b>${aberta?'▾':'▸'} ${pwEsc(c.nome)}</b></td><td class="num">${c.prints}</td><td class="num" style="color:var(--green)">${c.lanc}</td><td class="num">${c.canc}</td><td class="num strong" style="color:${c.aberto?'var(--red)':'inherit'}">${c.aberto||'—'}</td><td class="num">${noSistema(c.id)}</td></tr>${painel}`;
+    }).join('') || '<tr><td colspan="6" class="empty">Sem dados.</td></tr>'}
     </tbody></table></div></div>`;
   // lista de prints
   const filtros = [['abertos','Sem lançamento ('+abertos+')'],['tudo','Todos ('+rows.length+')'],['lancados','Lançados'],['ignorados','Ignorados ('+cnt(r=>r.ignorado)+')']];
@@ -156,24 +199,6 @@ function pwBody(){
   else if(PW.filtro==='ignorados') vis = vis.filter(r=>r.ignorado);
   else vis = vis.filter(r=>!r.ignorado || PW.filtro==='tudo');
   vis.sort((a,b)=>String(b.sent_at).localeCompare(String(a.sent_at)));
-  const linha = r=>{
-    const s = PW_SIT[r.situacao] || {l:r.situacao, cor:'inherit'};
-    const podeLancar = r.situacao==='perdido' && r.comando_id && ['vl','ok'].includes(r.comando_tipo) && !r.ignorado;
-    const lancando = r.acao==='lancar' || r.acao==='lancando';
-    const autor = r.autor_nome ? pwEsc(r.autor_nome)+' <span style="color:var(--text-muted)">'+pwEsc(r.autor||'')+'</span>' : pwEsc(r.autor||'');
-    return `<div style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;padding:9px 2px;border-bottom:1px solid var(--line-soft);${r.ignorado?'opacity:.55':''}">
-      <div style="min-width:0;flex:1 1 320px">
-        <div style="font-size:13px"><b>${pwQuando(r.sent_at)}</b> · ${pwEsc(r.client_name||r.group_name||'?')} <span style="color:${s.cor};font-weight:700;margin-left:6px">${s.l}</span></div>
-        <div style="font-size:12px;color:var(--text-muted)">Enviado por ${autor||'?'}${r.legenda?' · “'+pwEsc(r.legenda)+'”':''}</div>
-        ${r.comando_texto ? `<div style="font-size:12px">Validador respondeu: <b>${pwEsc(r.comando_texto)}</b>${r.comando_autor?' <span style="color:var(--text-muted)">('+pwEsc(r.comando_autor)+')</span>':''}</div>` : ''}
-        ${r.acao_resultado ? `<div style="font-size:12px;color:var(--gold)">${pwEsc(r.acao_resultado)}</div>` : ''}
-        ${r.nota ? `<div style="font-size:12px;color:var(--text-muted)">Nota: ${pwEsc(r.nota)}</div>` : ''}
-      </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        ${lancando ? '<span style="font-size:12px;color:var(--gold)">⏳ lançando…</span>' : (podeLancar ? `<button class="btn-primary btn-sm" onclick="pwLancar('${r.id}')">Lançar</button>` : '')}
-        ${r.ignorado ? `<button class="btn-ghost btn-sm" onclick="pwIgnorar('${r.id}',false)">Voltar a contar</button>` : (pwAberto(r) ? `<button class="btn-ghost btn-sm" title="Não é aposta (comprovante, conversa…)" onclick="pwIgnorar('${r.id}',true)">Ignorar</button>` : '')}
-      </div></div>`;
-  };
   const nLanc = vis.filter(r=>r.situacao==='perdido' && r.comando_id && ['vl','ok'].includes(r.comando_tipo) && !r.ignorado && !(r.acao==='lancar'||r.acao==='lancando')).length;
   const lista2 = `<div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
@@ -186,7 +211,7 @@ function pwBody(){
   </div>`;
   return resumo+avisoGrupos+tabCli+lista2;
 }
-function pwFiltrarCliente(id){ PW.cliente = (PW.cliente===id ? '' : id); pwRepaint(); }
+function pwAbrirCliente(id){ PW.aberto = (PW.aberto===id ? '' : id); pwRepaint(); }
 
 // ---- ações ----
 async function pwConferir(){
