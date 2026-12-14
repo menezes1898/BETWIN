@@ -128,7 +128,7 @@ function pwBody(){
   const avisoGrupos = (falhas.length || incompletos.length) ? `<div class="card" style="margin-bottom:14px;border:1px solid var(--gold)">
     <b>Atenção: a leitura de alguns grupos não foi completa</b>
     ${falhas.length ? `<div style="font-size:12.5px;margin-top:6px">Não consegui abrir: ${falhas.map(g=>pwEsc(g.client_name||g.group_name)+' <span style="color:var(--text-muted)">('+pwEsc(g.detalhe||'erro')+')</span>').join('; ')}</div>` : ''}
-    ${incompletos.length ? `<div style="font-size:12.5px;margin-top:6px">O WhatsApp não carregou o histórico até segunda-feira em: ${incompletos.map(g=>pwEsc(g.client_name||g.group_name)).join(', ')}. Prints mais antigos desses grupos podem não ter sido vistos.</div>` : ''}
+    ${incompletos.length ? `<div style="font-size:12.5px;margin-top:6px">O WhatsApp não entregou o histórico completo da semana nestes grupos, então prints do começo da semana podem não ter sido vistos:<br>${incompletos.map(g=>'• <b>'+pwEsc(g.client_name||g.group_name)+'</b> <span style="color:var(--text-muted)">— '+pwEsc(g.detalhe||'')+'</span>').join('<br>')}</div>` : ''}
   </div>` : '';
   if(!rows.length && !PW.grupos.length){
     return resumo+`<div class="card"><div class="empty">Nenhuma conferência dessa semana ainda. Clique em <b>Conferir agora</b> (o robô precisa estar ligado).</div></div>`;
