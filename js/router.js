@@ -148,6 +148,7 @@ function adminNavModel(pendentesCount, conferenciaCount){
       {tab:'pendentes', label:'Pendentes', icon:'clock', badge:pendentesCount},
       {tab:'eventos', label:'Eventos', icon:'calendar'},
       {tab:'conferencia', label:'Conferência', icon:'check', badge:conferenciaCount},
+      {tab:'prints', label:'Prints do WhatsApp', icon:'image'},
       {tab:'destaques', label:'Destaques do Dia', icon:'star'}
     ]},
     {key:'clientes', label:'Clientes', icon:'users', items:[
@@ -233,6 +234,7 @@ function renderAdmin(){
   if(ADMIN_TAB==='pendentes') c.innerHTML = renderPendentesTab();
   if(ADMIN_TAB==='eventos') c.innerHTML = renderEventosTab();
   if(ADMIN_TAB==='conferencia') c.innerHTML = renderConferenciaTab();
+  if(ADMIN_TAB==='prints') c.innerHTML = renderPrintsWaTab();
   if(ADMIN_TAB==='clientes') c.innerHTML = renderClientesTab();
   if(ADMIN_TAB==='dashboard') c.innerHTML = renderDashboardTab();
   if(ADMIN_TAB==='financeiro') c.innerHTML = renderFinanceiroTab();
