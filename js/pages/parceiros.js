@@ -103,6 +103,7 @@ function renderCommissionerDetail(id){
           </div>
           <div class="match-actions">
             <button class="btn-ghost btn-sm" onclick="editCommissionLinkPercent('${l.id}')">Editar %</button>
+            ${isActive?`<button class="btn-ghost btn-sm" onclick="editCommissionPastWeeks('${cm.id}','${l.clientId}')" title="Mudar a % de semanas que já passaram">Semanas</button>`:''}
             <button class="btn-danger-ghost btn-sm" onclick="removeCommissionLink('${l.id}')">Remover</button>
           </div>
         </div>
@@ -211,6 +212,65 @@ async function editCommissionLinkPercent(linkId){
   const {data, error} = await supabaseClient.from('commissioner_clients').insert({commissioner_id: link.commissionerId, client_id: link.clientId, percent, effective_from_week: effectiveFromWeek}).select().single();
   if(error){ showToast('Erro ao atualizar: '+error.message); return; }
   STATE.commissionerClients.push({id:data.id, commissionerId:data.commissioner_id, clientId:data.client_id, percent:parseFloat(data.percent)||0, effectiveFromWeek:data.effective_from_week||null});
+  render();
+}
+// ---- Mudar a % de comissão de SEMANAS QUE JÁ PASSARAM (só do comissionado + cliente escolhidos) ----
+// Usa a mesma sobrescrita por semana da página do cliente (✎): afeta só a semana mexida, e o Dashboard recalcula.
+let CPW_EDIT = null;
+function editCommissionPastWeeks(commissionerId, clientId){
+  CPW_EDIT = {commissionerId, clientId, novos:{}};
+  renderCommissionPastWeeksOverlay();
+}
+function cpwWeeks(clientId){
+  return Array.from(new Set(STATE.tickets.filter(t=>t.clientId===clientId).map(t=>ticketWeek(t)))).sort().reverse();
+}
+function renderCommissionPastWeeksOverlay(){
+  let ov = document.getElementById('cpw-overlay');
+  if(!ov){ ov = document.createElement('div'); ov.id='cpw-overlay'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;'; document.body.appendChild(ov); }
+  const {commissionerId, clientId} = CPW_EDIT;
+  const cm = STATE.commissioners.find(c=>c.id===commissionerId), cl = STATE.clients.find(c=>c.id===clientId);
+  const rows = cpwWeeks(clientId).map(wk=>{
+    const act = getActiveCommissionersForWeek(clientId, wk).find(a=>a.commissionerId===commissionerId);
+    const atual = act ? act.percent : 0;
+    const bruta = grossLossForWeek(clientId, wk);
+    const val = (wk in CPW_EDIT.novos) ? CPW_EDIT.novos[wk] : atual;
+    return `<tr>
+      <td style="padding:6px 4px;font-size:12px">${weekLabel(wk)}</td>
+      <td style="padding:6px 4px;font-size:12px;text-align:right">${bruta>0?fmtBRL(bruta):'<span style="color:var(--text-muted)">sem perda</span>'}</td>
+      <td style="padding:6px 4px;text-align:right"><input type="number" min="0" max="100" step="0.1" value="${val}" style="width:64px" onchange="CPW_EDIT.novos['${wk}']=parseFloat(this.value)||0;renderCommissionPastWeeksOverlay()"> %</td>
+      <td style="padding:6px 4px;font-size:12px;text-align:right;color:var(--gold)">${fmtBRL(bruta*val/100)}</td>
+    </tr>`;
+  }).join('');
+  const mudou = Object.keys(CPW_EDIT.novos).filter(wk=>{ const a=getActiveCommissionersForWeek(clientId, wk).find(x=>x.commissionerId===commissionerId); return (a?a.percent:0)!==CPW_EDIT.novos[wk]; }).length;
+  ov.innerHTML = `<div class="card" style="max-width:480px;width:100%;margin:0;max-height:85vh;overflow-y:auto">
+    <h3>% de comissão por semana — ${cm?cm.name:'?'} · ${cl?cl.name:'?'}</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-top:0">Mude a % só das semanas que quiser. Cada semana mexida muda no Dashboard e na página do cliente. As outras semanas não mudam.</p>
+    <table style="width:100%;border-collapse:collapse"><thead><tr style="font-size:10px;color:var(--text-muted);text-transform:uppercase"><th style="text-align:left;padding:4px">Semana</th><th style="text-align:right;padding:4px">Perda bruta</th><th style="text-align:right;padding:4px">%</th><th style="text-align:right;padding:4px">Comissão</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="row" style="margin-top:14px">
+      <div><button class="btn-ghost btn-full" onclick="cancelCommissionPastWeeks()">Cancelar</button></div>
+      <div><button class="btn-primary btn-full" onclick="saveCommissionPastWeeks()">Salvar${mudou?' ('+mudou+')':''}</button></div>
+    </div>
+  </div>`;
+}
+function cancelCommissionPastWeeks(){ CPW_EDIT=null; const ov=document.getElementById('cpw-overlay'); if(ov) ov.remove(); }
+async function saveCommissionPastWeeks(){
+  const {commissionerId, clientId, novos} = CPW_EDIT;
+  for(const wk of Object.keys(novos)){
+    const lista = getActiveCommissionersForWeek(clientId, wk).map(a=>({commissionerId:a.commissionerId, percent:a.percent}));
+    const it = lista.find(a=>a.commissionerId===commissionerId);
+    const pct = novos[wk];
+    if((it?it.percent:0)===pct) continue;
+    if(it) it.percent = pct; else lista.push({commissionerId, percent:pct});
+    const {error: delError} = await supabaseClient.from('client_week_commissioners').delete().eq('client_id', clientId).eq('week_start', wk);
+    if(delError){ showToast('Erro ao salvar: '+delError.message); return; }
+    STATE.clientWeekCommissioners = STATE.clientWeekCommissioners.filter(o=>!(o.clientId===clientId && o.weekStart===wk));
+    for(const item of lista){
+      const {data, error} = await supabaseClient.from('client_week_commissioners').insert({client_id: clientId, week_start: wk, commissioner_id: item.commissionerId, percent: item.percent}).select().single();
+      if(error){ showToast('Erro ao salvar: '+error.message); return; }
+      STATE.clientWeekCommissioners.push({id:data.id, clientId:data.client_id, weekStart:data.week_start, commissionerId:data.commissioner_id, percent:data.percent!=null?parseFloat(data.percent):null});
+    }
+  }
+  cancelCommissionPastWeeks();
   render();
 }
 async function removeCommissionLink(linkId){
