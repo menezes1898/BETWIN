@@ -101,7 +101,7 @@ function clientWeekRows(cl){
     const comissao = comms.reduce((s,a)=>s+computeCommissionAmount(cl.id, a.percent, wk),0);
     const parts = getActivePartnersForWeek(cl.id, wk);
     const parceria = parts.reduce((s,a)=>s+computePartnerShare(cl.id, a, wk),0);
-    const liquido = applyDescontoSign(cl, resultado, desconto) - comissao + parceria;
+    const liquido = applyDescontoSign(cl, resultado, desconto) + comissao + parceria;
     const owed = computeWeekOwedAmount(cl.id, wk);                         // perspectiva sua: positivo = cliente deve a você
     const it = LED.byWeek[wk];
     const pago = it ? it.pago : 0;                // abatido da mais antiga para a mais nova (todas as baixas somadas)

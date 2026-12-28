@@ -34,7 +34,7 @@ function renderDashboardTab(){
     const comissao = activeCommissioners.reduce((s,a)=>s+computeCommissionAmount(cl.id, a.percent, DASH_WEEK),0);
     // Parceria: positivo = você paga ao parceiro (cliente perdeu), negativo = parceiro paga a você (cliente ganhou).
     const parceria = getActivePartnersForWeek(cl.id, DASH_WEEK).reduce((s,a)=>s+computePartnerShare(cl.id, a, DASH_WEEK),0);
-    const liquido = applyDescontoSign(cl, resultado, desconto) - comissao + parceria;
+    const liquido = applyDescontoSign(cl, resultado, desconto) + comissao + parceria;
     const perf = volume>0 ? (resultado/volume*100) : 0;
     // fatia do parceiro no resultado do cliente (0 a 1): a BetWin fica com o resto
     const X = applyDescontoSign(cl, resultado, desconto);
